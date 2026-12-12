@@ -53,6 +53,9 @@ export default function Dashboard() {
                 <p>
           <Link to="/doctors">الأطباء ←</Link>
         </p>
+                <p>
+          <Link to="/appointments">المواعيد ←</Link>
+        </p>
       </main>
     </div>
   );
