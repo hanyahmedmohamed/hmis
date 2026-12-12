@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 
 const roleNames: Record<string, string> = {
@@ -46,6 +47,9 @@ export default function Dashboard() {
         <h2>أهلاً، {user?.fullName}</h2>
         <p>الدور: {roleNames[user?.role ?? ''] ?? user?.role}</p>
         <p>البريد: {user?.email}</p>
+        <p>
+          <Link to="/patients">إدارة المرضى ←</Link>
+        </p>
       </main>
     </div>
   );
