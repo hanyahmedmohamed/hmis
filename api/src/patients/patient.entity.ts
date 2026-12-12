@@ -1,0 +1,32 @@
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+
+@Entity('patients')
+export class Patient {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  // رقم الملف الطبي، بيتولّد تلقائي
+  @Column({ unique: true })
+  mrn: string;
+
+  @Column()
+  fullName: string;
+
+  @Column({ type: 'varchar', unique: true, nullable: true })
+  nationalId: string | null;
+
+  @Column({ type: 'date' })
+  dob: string;
+
+  @Column({ type: 'varchar', length: 1 })
+  gender: string;
+
+  @Column({ type: 'varchar', nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  address: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
