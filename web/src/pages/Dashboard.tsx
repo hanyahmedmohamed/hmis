@@ -1,0 +1,52 @@
+import { useAuth } from '../AuthContext';
+
+const roleNames: Record<string, string> = {
+  admin: 'مدير النظام',
+  doctor: 'طبيب',
+  nurse: 'ممرض/ة',
+  receptionist: 'موظف استقبال',
+  pharmacist: 'صيدلي',
+};
+
+export default function Dashboard() {
+  const { user, logout } = useAuth();
+
+  return (
+    <div
+      dir="rtl"
+      style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}
+    >
+      <header
+        style={{
+          background: '#2563eb',
+          color: 'white',
+          padding: '14px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
+      >
+        <strong>نظام إدارة المستشفى</strong>
+        <button
+          onClick={logout}
+          style={{
+            background: 'white',
+            color: '#2563eb',
+            border: 'none',
+            borderRadius: 6,
+            padding: '6px 14px',
+            cursor: 'pointer',
+          }}
+        >
+          تسجيل خروج
+        </button>
+      </header>
+
+      <main style={{ padding: 24 }}>
+        <h2>أهلاً، {user?.fullName}</h2>
+        <p>الدور: {roleNames[user?.role ?? ''] ?? user?.role}</p>
+        <p>البريد: {user?.email}</p>
+      </main>
+    </div>
+  );
+}
