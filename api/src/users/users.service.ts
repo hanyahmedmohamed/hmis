@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -7,26 +8,26 @@ import { Role } from './role.enum';
 
 @Injectable()
 export class UsersService implements OnModuleInit {
-  constructor(@InjectRepository(User) private repo: Repository<User>) {}
+  constructor(
+    @InjectRepository(User) private repo: Repository<User>,
+    private config: ConfigService,
+  ) {}
 
-
-async onModuleInit() {
+  async onModuleInit() {
     try {
       if ((await this.count()) === 0) {
         await this.create({
-          email: 'admin@hmis.local',
+          email: this.config.get<string>('ADMIN_EMAIL') ?? 'admin@hmis.local',
           fullName: 'System Admin',
-          password: 'Admin@12345',
+          password: this.config.getOrThrow<string>('ADMIN_PASSWORD'),
           role: Role.Admin,
         });
-        console.log('تم إنشاء حساب الأدمن: admin@hmis.local');
+        console.log('تم إنشاء حساب الأدمن');
       }
-    } catch {
-      // الأدمن موجود بالفعل، مفيش مشكلة
+    } catch (err) {
+      if (!(err instanceof ConflictException)) throw err;
     }
   }
-
-
 
   async create(data: { email: string; fullName: string; password: string; role?: Role }) {
     const email = data.email.toLowerCase();
