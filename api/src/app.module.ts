@@ -10,6 +10,7 @@ import { PatientsModule } from './patients/patients.module';
 import { DoctorsModule } from './doctors/doctors.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { BillingModule } from './billing/billing.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { BillingModule } from './billing/billing.module';
     DoctorsModule,
     AppointmentsModule,
     BillingModule,
+    AuditModule,
   ],
   controllers: [AppController],
   providers: [AppService],
