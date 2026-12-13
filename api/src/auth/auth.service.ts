@@ -2,9 +2,17 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const safeEqual = (a: string, b: string) => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
 
 @Injectable()
 export class AuthService {
@@ -18,16 +26,13 @@ export class AuthService {
     const payload = { sub: user.id, email: user.email, role: user.role };
     const accessToken = await this.jwtService.signAsync(payload);
     const refreshToken = await this.jwtService.signAsync(
-      { sub: user.id },
+      { sub: user.id, jti: randomUUID() },
       {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
         expiresIn: 7 * 24 * 60 * 60, // 7 أيام بالثواني
       },
     );
-    await this.usersService.setRefreshHash(
-      user.id,
-      await bcrypt.hash(refreshToken, 10),
-    );
+    await this.usersService.setRefreshHash(user.id, sha256(refreshToken));
     return { accessToken, refreshToken };
   }
 
@@ -66,7 +71,7 @@ export class AuthService {
     if (!user || !user.isActive || !user.refreshTokenHash) {
       throw new UnauthorizedException();
     }
-    const match = await bcrypt.compare(refreshToken, user.refreshTokenHash);
+    const match = safeEqual(sha256(refreshToken), user.refreshTokenHash);
     if (!match) {
       // توكن قديم أو مسروق: نقفل الجلسة بالكامل
       await this.usersService.setRefreshHash(user.id, null);
