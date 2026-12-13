@@ -40,6 +40,7 @@ export class PatientsService implements OnModuleInit {
         gender: dto.gender,
         phone: dto.phone ?? null,
         address: dto.address ?? null,
+        bloodType: dto.bloodType ?? null,
       });
       return manager.save(patient);
     });

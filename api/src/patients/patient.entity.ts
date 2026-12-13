@@ -27,6 +27,10 @@ export class Patient {
   @Column({ type: 'varchar', nullable: true })
   address: string | null;
 
+  
   @CreateDateColumn()
   createdAt: Date;
+  // فصيلة الدم (اختياري، بتتسجّل بعد تحليل مؤكد)
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  bloodType: string | null;
 }
