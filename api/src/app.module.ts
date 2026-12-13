@@ -34,7 +34,11 @@ import { SurgeryModule } from './surgery/surgery.module';
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME'),
         autoLoadEntities: true,
-        synchronize: true, // للتطوير فقط، هنشيله لاحقاً ونستخدم Migrations
+
+        synchronize: false,
+        migrations: [__dirname + '/migrations/*{.ts,.js}'],
+        migrationsRun: true,
+        
       }),
     }),
 
