@@ -17,6 +17,7 @@ import { LabModule } from './lab/lab.module';
 import { RadiologyModule } from './radiology/radiology.module';
 import { BloodbankModule } from './bloodbank/bloodbank.module';
 import { SurgeryModule } from './surgery/surgery.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { SurgeryModule } from './surgery/surgery.module';
     RadiologyModule,
     BloodbankModule,
     SurgeryModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

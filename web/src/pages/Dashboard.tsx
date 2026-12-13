@@ -77,6 +77,11 @@ export default function Dashboard() {
          <p>
           <Link to="/surgery">غرف العمليات ←</Link>
         </p>
+        {user?.role === 'admin' && (
+          <p>
+            <Link to="/reports">التقارير ←</Link>
+          </p>
+        )}
       </main>
     </div>
   );
