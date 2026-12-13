@@ -10,6 +10,7 @@ import { Appointment } from '../appointments/appointment.entity';
 import { PatientsService } from '../patients/patients.service';
 import { AddPaymentDto } from './dto/add-payment.dto';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { fromCents, toCents } from '../common/rules';
 import {
   Invoice,
   InvoiceItem,
@@ -18,8 +19,7 @@ import {
 } from './invoice.entity';
 
 // الحسابات بالقرش (أرقام صحيحة) عشان نتجنب أخطاء الكسور
-const toCents = (v: string | number) => Math.round(Number(v) * 100);
-const fromCents = (c: number) => (c / 100).toFixed(2);
+
 
 @Injectable()
 export class BillingService implements OnModuleInit {

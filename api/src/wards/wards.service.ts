@@ -17,10 +17,9 @@ import { AdmitDto } from './dto/admit.dto';
 import { CreateBedDto } from './dto/create-bed.dto';
 import { CreateWardDto } from './dto/create-ward.dto';
 import { Admission, Bed, BedRate, BedStatus, BedType, Ward } from './ward.entity';
+import { billableDays, fromCents, toCents } from '../common/rules';
 
-const toCents = (v: string | number) => Math.round(Number(v) * 100);
-const fromCents = (c: number) => (c / 100).toFixed(2);
-const DAY_MS = 86_400_000;
+
 
 // الأسعار الافتراضية (تقدر تعدّلها من الداتابيز أو نضيف لها رابط بعدين)
 const DEFAULT_RATES: Record<BedType, string> = {
@@ -29,10 +28,7 @@ const DEFAULT_RATES: Record<BedType, string> = {
   [BedType.Deluxe]: '1500.00',
 };
 
-// عدد أيام الإقامة: أي جزء من اليوم بيتحسب يوم كامل (على الأقل يوم)
-function billableDays(from: Date, to: Date) {
-  return Math.max(1, Math.ceil((to.getTime() - from.getTime()) / DAY_MS));
-}
+
 
 @Injectable()
 export class WardsService implements OnModuleInit {
