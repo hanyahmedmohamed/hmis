@@ -59,6 +59,9 @@ export default function Dashboard() {
                 <p>
           <Link to="/invoices">الفواتير ←</Link>
         </p>
+        <p>
+          <Link to="/pharmacy">الصيدلية ←</Link>
+        </p>
       </main>
     </div>
   );

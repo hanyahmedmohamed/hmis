@@ -9,6 +9,7 @@ import Appointments from './pages/Appointments';
 import Invoices from './pages/Invoices';
 import Audit from './pages/Audit';
 import Wards from './pages/Wards';
+import Pharmacy from './pages/Pharmacy';
 
 function Protected({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
           <Route path="/audit" element={<Protected><Audit /></Protected>} />
           <Route path="/wards" element={<Protected><Wards /></Protected>} />
+          <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
