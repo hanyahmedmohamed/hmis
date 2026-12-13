@@ -13,6 +13,7 @@ import { BillingModule } from './billing/billing.module';
 import { AuditModule } from './audit/audit.module';
 import { WardsModule } from './wards/wards.module';
 import { PharmacyModule } from './pharmacy/pharmacy.module';
+import { LabModule } from './lab/lab.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { PharmacyModule } from './pharmacy/pharmacy.module';
     AuditModule,
     WardsModule,
     PharmacyModule,
+    LabModule,
   ],
   controllers: [AppController],
   providers: [AppService],

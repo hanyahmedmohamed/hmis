@@ -4,4 +4,5 @@ export enum Role {
   Nurse = 'nurse',
   Receptionist = 'receptionist',
   Pharmacist = 'pharmacist',
+  LabTech = 'lab_tech',
 }
