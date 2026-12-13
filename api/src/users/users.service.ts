@@ -58,7 +58,20 @@ export class UsersService implements OnModuleInit {
     return this.repo.findOne({ where: { id } });
   }
 
+   async setRefreshHash(id: string, hash: string | null) {
+    await this.repo.update(id, { refreshTokenHash: hash });
+  }
+
+  findByIdWithRefresh(id: string) {
+    return this.repo
+      .createQueryBuilder('u')
+      .addSelect('u.refreshTokenHash')
+      .where('u.id = :id', { id })
+      .getOne();
+  }
+
   count() {
+    
     return this.repo.count();
   }
 }

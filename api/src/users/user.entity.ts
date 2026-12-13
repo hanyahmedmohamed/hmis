@@ -21,6 +21,9 @@ export class User {
   @Column({ default: true })
   isActive: boolean;
 
+   @Column({ type: 'varchar', nullable: true, select: false })
+  refreshTokenHash: string | null; 
+  
   @CreateDateColumn()
   createdAt: Date;
 }

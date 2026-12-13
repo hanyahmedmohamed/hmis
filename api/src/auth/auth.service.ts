@@ -1,6 +1,8 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 
@@ -9,25 +11,36 @@ export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private config: ConfigService,
   ) {}
+
+  private async issueTokens(user: Pick<User, 'id' | 'email' | 'role'>) {
+    const payload = { sub: user.id, email: user.email, role: user.role };
+    const accessToken = await this.jwtService.signAsync(payload);
+    const refreshToken = await this.jwtService.signAsync(
+      { sub: user.id },
+      {
+        secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
+        expiresIn: 7 * 24 * 60 * 60, // 7 أيام بالثواني
+      },
+    );
+    await this.usersService.setRefreshHash(
+      user.id,
+      await bcrypt.hash(refreshToken, 10),
+    );
+    return { accessToken, refreshToken };
+  }
 
   async login(dto: LoginDto) {
     const user = await this.usersService.findByEmailWithPassword(dto.email);
-
-    // نفس الرسالة في الحالتين عشان محدش يعرف إن الإيميل موجود ولا لأ
     if (!user || !user.isActive) {
       throw new UnauthorizedException('الإيميل أو الباسورد غلط');
     }
-
-    const passwordOk = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!passwordOk) {
-      throw new UnauthorizedException('الإيميل أو الباسورد غلط');
-    }
-
-    const payload = { sub: user.id, email: user.email, role: user.role };
+    const ok = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!ok) throw new UnauthorizedException('الإيميل أو الباسورد غلط');
 
     return {
-      accessToken: await this.jwtService.signAsync(payload),
+      ...(await this.issueTokens(user)),
       user: {
         id: user.id,
         email: user.email,
@@ -35,5 +48,35 @@ export class AuthService {
         role: user.role,
       },
     };
+  }
+
+  async refresh(refreshToken: string) {
+    let sub: string;
+    try {
+      const p = await this.jwtService.verifyAsync<{ sub: string }>(
+        refreshToken,
+        { secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET') },
+      );
+      sub = p.sub;
+    } catch {
+      throw new UnauthorizedException();
+    }
+
+    const user = await this.usersService.findByIdWithRefresh(sub);
+    if (!user || !user.isActive || !user.refreshTokenHash) {
+      throw new UnauthorizedException();
+    }
+    const match = await bcrypt.compare(refreshToken, user.refreshTokenHash);
+    if (!match) {
+      // توكن قديم أو مسروق: نقفل الجلسة بالكامل
+      await this.usersService.setRefreshHash(user.id, null);
+      throw new UnauthorizedException();
+    }
+    return this.issueTokens(user);
+  }
+
+  async logout(userId: string) {
+    await this.usersService.setRefreshHash(userId, null);
+    return { ok: true };
   }
 }

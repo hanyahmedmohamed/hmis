@@ -27,15 +27,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
 
-  async function login(email: string, password: string) {
+async function login(email: string, password: string) {
     const res = await api.post('/auth/login', { email, password });
     localStorage.setItem('token', res.data.accessToken);
+    localStorage.setItem('refreshToken', res.data.refreshToken);
     localStorage.setItem('user', JSON.stringify(res.data.user));
     setUser(res.data.user);
   }
 
   function logout() {
+    api.post('/auth/logout').catch(() => undefined);
     localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
     setUser(null);
   }
