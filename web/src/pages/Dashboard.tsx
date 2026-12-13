@@ -74,6 +74,9 @@ export default function Dashboard() {
                 <p>
           <Link to="/bloodbank">بنك الدم ←</Link>
         </p>
+         <p>
+          <Link to="/surgery">غرف العمليات ←</Link>
+        </p>
       </main>
     </div>
   );
