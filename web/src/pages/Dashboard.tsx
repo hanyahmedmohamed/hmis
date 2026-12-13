@@ -9,6 +9,7 @@ const roleNames: Record<string, string> = {
   pharmacist: 'صيدلي',
   lab_tech: 'فني معمل',
   radiologist: 'أخصائي أشعة',
+  blood_bank: 'فني بنك الدم',
 };
 
 export default function Dashboard() {
@@ -69,6 +70,9 @@ export default function Dashboard() {
         </p>
          <p>
           <Link to="/radiology">الأشعة ←</Link>
+        </p>
+                <p>
+          <Link to="/bloodbank">بنك الدم ←</Link>
         </p>
       </main>
     </div>
