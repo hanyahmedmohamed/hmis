@@ -14,6 +14,7 @@ import { AuditModule } from './audit/audit.module';
 import { WardsModule } from './wards/wards.module';
 import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { LabModule } from './lab/lab.module';
+import { RadiologyModule } from './radiology/radiology.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { LabModule } from './lab/lab.module';
     WardsModule,
     PharmacyModule,
     LabModule,
+    RadiologyModule,
   ],
   controllers: [AppController],
   providers: [AppService],
