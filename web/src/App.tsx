@@ -11,6 +11,7 @@ import Audit from './pages/Audit';
 import Wards from './pages/Wards';
 import Pharmacy from './pages/Pharmacy';
 import Lab from './pages/Lab';
+import Radiology from './pages/Radiology';  
 
 function Protected({ children }: { children: ReactNode }) {
   const { user } = useAuth();
