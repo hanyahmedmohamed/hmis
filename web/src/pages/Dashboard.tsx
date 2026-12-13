@@ -7,6 +7,7 @@ const roleNames: Record<string, string> = {
   nurse: 'ممرض/ة',
   receptionist: 'موظف استقبال',
   pharmacist: 'صيدلي',
+  lab_tech: 'فني معمل',
 };
 
 export default function Dashboard() {
@@ -61,6 +62,9 @@ export default function Dashboard() {
         </p>
         <p>
           <Link to="/pharmacy">الصيدلية ←</Link>
+        </p>
+                <p>
+          <Link to="/lab">المعمل ←</Link>
         </p>
       </main>
     </div>
