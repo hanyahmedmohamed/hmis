@@ -7,6 +7,8 @@ import Patients from './pages/Patients';
 import Doctors from './pages/Doctors';
 import Appointments from './pages/Appointments';
 import Invoices from './pages/Invoices';
+import Audit from './pages/Audit';
+import Wards from './pages/Wards';
 
 function Protected({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -24,6 +26,8 @@ export default function App() {
           <Route path="/doctors" element={<Protected><Doctors /></Protected>} />
           <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
           <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
+          <Route path="/audit" element={<Protected><Audit /></Protected>} />
+          <Route path="/wards" element={<Protected><Wards /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
