@@ -46,6 +46,8 @@ export class Employee {
   createdAt: Date;
 }
 
+
+
 @Entity('work_schedules')
 @Unique(['employee', 'dayOfWeek'])
 export class WorkSchedule {
@@ -64,12 +66,6 @@ export class WorkSchedule {
 
   @Column({ type: 'time' })
   endTime: string;
-
-  @Column({ default: false })
-  overtimeEnabled: boolean;
-
-
-
 
   // فترة السماح بالدقائق قبل ما يتحسب تأخير
   @Column({ type: 'int', default: 0 })
