@@ -13,7 +13,8 @@ const roleNames: Record<string, string> = {
 };
 
 export default function Dashboard() {
-  const { user, logout } = useAuth();
+  const { user, logout, can } = useAuth();
+const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit', 'overtime.approve'].some(can);
 
   return (
     <div
@@ -45,6 +46,17 @@ export default function Dashboard() {
           تسجيل خروج
         </button>
       </header>
+
+        {canAttendance && (
+          <p>
+            <Link to="/attendance">الحضور والانصراف ←</Link>
+          </p>
+        )}
+        {user?.role === 'admin' && (
+          <p>
+            <Link to="/permissions">إدارة الصلاحيات ←</Link>
+          </p>
+        )}
 
       <main style={{ padding: 24 }}>
         <h2>أهلاً، {user?.fullName}</h2>

@@ -13,6 +13,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { SetPermissionsDto } from './dto/set-permissions.dto';
 import { Role } from './role.enum';
 import { UsersService } from './users.service';
+import { Permission } from './permission.enum';
 
 @Controller('users')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -23,6 +24,12 @@ export class UsersController {
   @Roles(Role.Admin)
   list() {
     return this.service.list();
+  }
+
+    @Get('permissions')
+  @Roles(Role.Admin)
+  allPermissions() {
+    return Object.values(Permission);
   }
 
   @Patch(':id/permissions')

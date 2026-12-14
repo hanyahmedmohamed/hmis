@@ -9,16 +9,38 @@ import Appointments from './pages/Appointments';
 import Invoices from './pages/Invoices';
 import Audit from './pages/Audit';
 import Wards from './pages/Wards';
-import Pharmacy from './pages/Pharmacy';  
+import Pharmacy from './pages/Pharmacy';
 import Lab from './pages/Lab';
+import Radiology from './pages/Radiology';
 import BloodBank from './pages/BloodBank';
 import Surgery from './pages/Surgery';
 import Reports from './pages/Reports';
+import Attendance from './pages/Attendance';
+import Permissions from './pages/Permissions';
 
-function Protected({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  return user ? <>{children}</> : <Navigate to="/login" replace />;
+function Protected({
+  children,
+  any,
+  adminOnly,
+}: {
+  children: ReactNode;
+  any?: string[];
+  adminOnly?: boolean;
+}) {
+  const { user, ready, can } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (!ready) return <p style={{ padding: 24 }}>جارٍ التحميل...</p>;
+  if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />;
+  if (any && !any.some(can)) return <Navigate to="/" replace />;
+  return <>{children}</>;
 }
+
+export const attendancePerms = [
+  'attendance.view',
+  'attendance.record',
+  'attendance.edit',
+  'overtime.approve',
+];
 
 export default function App() {
   return (
@@ -35,9 +57,12 @@ export default function App() {
           <Route path="/wards" element={<Protected><Wards /></Protected>} />
           <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />
           <Route path="/lab" element={<Protected><Lab /></Protected>} />
+          <Route path="/radiology" element={<Protected><Radiology /></Protected>} />
           <Route path="/surgery" element={<Protected><Surgery /></Protected>} />
           <Route path="/reports" element={<Protected><Reports /></Protected>} />
-  <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
+          <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
+          <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
+          <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

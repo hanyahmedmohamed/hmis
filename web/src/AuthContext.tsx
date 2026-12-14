@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from './api';
 
@@ -11,6 +11,9 @@ export interface AuthUser {
 
 interface AuthContextValue {
   user: AuthUser | null;
+  permissions: string[];
+  ready: boolean;
+  can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -26,8 +29,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return null;
     }
   });
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [ready, setReady] = useState(!user);
 
-async function login(email: string, password: string) {
+  // الصلاحيات بتتقرا من السيرفر (auth/me) عند الدخول وعند فتح الصفحة
+  useEffect(() => {
+    if (!user) {
+      setPermissions([]);
+      setReady(true);
+      return;
+    }
+    let cancelled = false;
+    setReady(false);
+    api
+      .get('/auth/me')
+      .then((r) => {
+        if (!cancelled) setPermissions(r.data.permissions ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setPermissions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  async function login(email: string, password: string) {
     const res = await api.post('/auth/login', { email, password });
     localStorage.setItem('token', res.data.accessToken);
     localStorage.setItem('refreshToken', res.data.refreshToken);
@@ -43,8 +73,11 @@ async function login(email: string, password: string) {
     setUser(null);
   }
 
+  // الأدمن عدّى كل اختبارات الصلاحيات في الباك إند، فبنعامله كده في الواجهة
+  const can = (p: string) => user?.role === 'admin' || permissions.includes(p);
+
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, permissions, ready, can, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
