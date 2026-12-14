@@ -19,6 +19,7 @@ import { BloodbankModule } from './bloodbank/bloodbank.module';
 import { SurgeryModule } from './surgery/surgery.module';
 import { ReportsModule } from './reports/reports.module';
 import { EmployeesModule } from './employees/employees.module';
+import { AttendanceModule } from './attendance/attendance.module';
 
 
 @Module({
@@ -60,6 +61,7 @@ import { EmployeesModule } from './employees/employees.module';
     SurgeryModule,
     ReportsModule,
     EmployeesModule,
+    AttendanceModule,
   ],
   controllers: [AppController],
   providers: [AppService],
