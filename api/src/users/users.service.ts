@@ -1,11 +1,11 @@
-import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from './user.entity';
 import { Role } from './role.enum';
-
+import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 @Injectable()
 export class UsersService implements OnModuleInit {
   constructor(
@@ -68,6 +68,18 @@ export class UsersService implements OnModuleInit {
       .addSelect('u.refreshTokenHash')
       .where('u.id = :id', { id })
       .getOne();
+  }
+
+
+   list() {
+    return this.repo.find({ order: { createdAt: 'ASC' } });
+  }
+
+  async setPermissions(id: string, permissions: string[]) {
+    const user = await this.repo.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('المستخدم غير موجود');
+    await this.repo.update(id, { permissions: [...new Set(permissions)] });
+    return this.repo.findOne({ where: { id } });
   }
 
   count() {

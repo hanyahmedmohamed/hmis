@@ -23,7 +23,10 @@ export class User {
 
    @Column({ type: 'varchar', nullable: true, select: false })
   refreshTokenHash: string | null; 
-  
+
+@Column({ type: 'text', array: true, default: () => "'{}'" })
+  permissions: string[];
+
   @CreateDateColumn()
   createdAt: Date;
 }

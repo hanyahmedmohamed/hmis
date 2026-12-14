@@ -1,0 +1,8 @@
+export enum Permission {
+  EmployeesManage = 'employees.manage',
+  ScheduleManage = 'schedule.manage',
+  AttendanceRecord = 'attendance.record',
+  AttendanceView = 'attendance.view',
+  AttendanceEdit = 'attendance.edit',
+  OvertimeApprove = 'overtime.approve',
+}
