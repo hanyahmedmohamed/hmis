@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
@@ -138,6 +138,7 @@ export default function Attendance() {
     <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
       <header style={{ background: '#2563eb', color: 'white', padding: '14px 24px', display: 'flex', justifyContent: 'space-between' }}>
         <strong>الحضور والانصراف</strong>
+        {(can('attendance.view') || can('overtime.approve')) && <Link to="/attendance/report" style={{ color: 'white' }}>التقرير الشهري</Link>}
         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>
       </header>
 
