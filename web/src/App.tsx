@@ -17,6 +17,7 @@ import Surgery from './pages/Surgery';
 import Reports from './pages/Reports';
 import Attendance from './pages/Attendance';
 import Permissions from './pages/Permissions';
+import Employees from './pages/Employees';
 import AttendanceReport from './pages/AttendanceReport';
 
 function Protected({
@@ -65,9 +66,11 @@ export default function App() {
           <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
           <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />
           <Route path="/attendance/report" element={<Protected any={['attendance.view', 'overtime.approve']}><AttendanceReport /></Protected>} />
+          <Route path="/employees" element={<Protected any={['employees.manage', 'schedule.manage']}><Employees /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
   );
 }
+
