@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+﻿import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 
 const roleNames: Record<string, string> = {
@@ -47,9 +47,18 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
         </button>
       </header>
 
+      <main style={{ padding: 24 }}>
+        <h2>أهلاً، {user?.fullName}</h2>
+        <p>الدور: {roleNames[user?.role ?? ''] ?? user?.role}</p>
+        <p>البريد: {user?.email}</p>
         {canAttendance && (
           <p>
             <Link to="/attendance">الحضور والانصراف ←</Link>
+          </p>
+        )}
+        {(can('employees.manage') || can('schedule.manage')) && (
+          <p>
+            <Link to="/employees">الموظفين والورديات ←</Link>
           </p>
         )}
         {user?.role === 'admin' && (
@@ -57,11 +66,6 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
             <Link to="/permissions">إدارة الصلاحيات ←</Link>
           </p>
         )}
-
-      <main style={{ padding: 24 }}>
-        <h2>أهلاً، {user?.fullName}</h2>
-        <p>الدور: {roleNames[user?.role ?? ''] ?? user?.role}</p>
-        <p>البريد: {user?.email}</p>
         <p>
           <Link to="/patients">إدارة المرضى ←</Link>
         </p>
