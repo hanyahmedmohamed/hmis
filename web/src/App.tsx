@@ -1,4 +1,5 @@
-﻿import Inventory from './pages/Inventory';
+﻿import Purchases from './pages/Purchases';
+import Inventory from './pages/Inventory';
 import Claims from './pages/Claims';
 import Insurance from './pages/Insurance';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -75,12 +76,14 @@ export default function App() {
           <Route path="/insurance" element={<Protected><Insurance /></Protected>} />
           <Route path="/claims" element={<Protected><Claims /></Protected>} />
           <Route path="/inventory" element={<Protected any={['inventory.manage']}><Inventory /></Protected>} />
+          <Route path="/purchases" element={<Protected any={['inventory.manage', 'purchase.approve']}><Purchases /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
   );
 }
+
 
 
 

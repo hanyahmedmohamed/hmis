@@ -1,4 +1,5 @@
-﻿import { BadRequestException, Body, Controller, Get, Module, Post, Req, UseGuards } from '@nestjs/common';
+﻿import { PurchasesController } from './purchases.controller';
+import { BadRequestException, Body, Controller, Get, Module, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
@@ -73,5 +74,6 @@ export class InventoryController {
   }
 }
 
-@Module({ controllers: [InventoryController] })
+@Module({ controllers: [InventoryController, PurchasesController] })
 export class InventoryModule {}
+

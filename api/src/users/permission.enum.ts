@@ -7,5 +7,7 @@
   OvertimeApprove = 'overtime.approve',
   PayrollManage = 'payroll.manage',
   InventoryManage = 'inventory.manage',
+  PurchaseApprove = 'purchase.approve',
 }
+
 
