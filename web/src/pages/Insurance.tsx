@@ -42,7 +42,7 @@ export default function Insurance() {
 
   return (
     <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <Link to="/">الرئيسية</Link>
+      <div><Link to="/">الرئيسية</Link> | <Link to="/claims">مطالبات التأمين</Link></div>
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}
       <section style={box}>
         <h3>شركات التأمين</h3>
@@ -71,3 +71,4 @@ export default function Insurance() {
     </div>
   );
 }
+
