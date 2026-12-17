@@ -70,6 +70,7 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
         {(user?.role === 'admin' || user?.role === 'receptionist') && <p><Link to="/insurance">التأمين ←</Link></p>}
         {can('inventory.manage') && <p><Link to="/inventory">المخازن والمشتريات ←</Link></p>}
         {(can('inventory.manage') || can('purchase.approve')) && <p><Link to="/purchases">أوامر الشراء ←</Link></p>}
+        <p><Link to="/visits">العيادات والطوارئ ←</Link></p>
         <p>
           <Link to="/patients">إدارة المرضى ←</Link>
         </p>
@@ -106,6 +107,7 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
     </div>
   );
 }
+
 
 
 
