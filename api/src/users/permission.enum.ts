@@ -8,6 +8,8 @@
   PayrollManage = 'payroll.manage',
   InventoryManage = 'inventory.manage',
   PurchaseApprove = 'purchase.approve',
+  AccountsManage = 'accounts.manage',
 }
+
 
 

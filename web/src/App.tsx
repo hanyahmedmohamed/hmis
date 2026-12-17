@@ -1,4 +1,5 @@
-﻿import Visits from './pages/Visits';
+﻿import Accounts from './pages/Accounts';
+import Visits from './pages/Visits';
 import Purchases from './pages/Purchases';
 import Inventory from './pages/Inventory';
 import Claims from './pages/Claims';
@@ -79,12 +80,14 @@ export default function App() {
           <Route path="/inventory" element={<Protected any={['inventory.manage']}><Inventory /></Protected>} />
           <Route path="/purchases" element={<Protected any={['inventory.manage', 'purchase.approve']}><Purchases /></Protected>} />
           <Route path="/visits" element={<Protected><Visits /></Protected>} />
+          <Route path="/accounts" element={<Protected any={['accounts.manage']}><Accounts /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
   );
 }
+
 
 
 

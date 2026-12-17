@@ -1,4 +1,5 @@
-﻿import { VisitsModule } from './visits/visits.module';
+﻿import { AccountsModule } from './accounts/accounts.module';
+import { VisitsModule } from './visits/visits.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -63,10 +64,11 @@ import { AttendanceModule } from './attendance/attendance.module';
     SurgeryModule,
     ReportsModule,
     EmployeesModule,
-    AttendanceModule, InventoryModule, VisitsModule,
+    AttendanceModule, InventoryModule, VisitsModule, AccountsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
 export class AppModule {}
+
 
