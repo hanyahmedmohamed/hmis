@@ -1,4 +1,5 @@
-﻿import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+﻿import Insurance from './pages/Insurance';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import Login from './pages/Login';
@@ -69,11 +70,13 @@ export default function App() {
           <Route path="/attendance/report" element={<Protected any={['attendance.view', 'overtime.approve']}><AttendanceReport /></Protected>} />
           <Route path="/employees" element={<Protected any={['employees.manage', 'schedule.manage']}><Employees /></Protected>} />
           <Route path="/payroll" element={<Protected any={['payroll.manage']}><Payroll /></Protected>} />
+          <Route path="/insurance" element={<Protected><Insurance /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
   );
 }
+
 
 

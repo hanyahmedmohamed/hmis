@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -13,7 +13,7 @@ interface Invoice {
   id: string;
   number: string;
   total: string;
-  paid: string;
+  paid: string; insurerShare: string; insurerName: string | null;
   status: 'unpaid' | 'partial' | 'paid' | 'void';
   patient: Patient;
   createdAt: string;
@@ -139,7 +139,7 @@ export default function Invoices() {
                 <th>الرقم</th>
                 <th>المريض</th>
                 <th>الإجمالي</th>
-                <th>المدفوع</th>
+                <th>التأمين</th><th>على المريض</th><th>المدفوع</th>
                 <th>الحالة</th>
                 <th>دفع</th>
               </tr>
@@ -150,7 +150,7 @@ export default function Invoices() {
                   <td>{inv.number}</td>
                   <td>{inv.patient.fullName}</td>
                   <td>{inv.total}</td>
-                  <td>{inv.paid}</td>
+                  <td>{inv.insurerShare} {inv.insurerName}</td><td>{(Number(inv.total) - Number(inv.insurerShare)).toFixed(2)}</td><td>{inv.paid}</td>
                   <td style={{ color: statusColors[inv.status] }}>{statusNames[inv.status]}</td>
                   <td>
                     {(inv.status === 'unpaid' || inv.status === 'partial') && (

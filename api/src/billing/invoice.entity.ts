@@ -1,4 +1,4 @@
-import {
+﻿import {
   Column,
   CreateDateColumn,
   Entity,
@@ -45,6 +45,12 @@ export class Invoice {
 
   @Column({ type: 'enum', enum: InvoiceStatus, default: InvoiceStatus.Unpaid })
   status: InvoiceStatus;
+
+  @Column({ type: 'varchar', nullable: true })
+  insurerName: string | null;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0 })
+  insurerShare: string;
 
   @CreateDateColumn()
   createdAt: Date;

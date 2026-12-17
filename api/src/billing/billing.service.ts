@@ -1,4 +1,4 @@
-import {
+﻿import {
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -60,13 +60,19 @@ export class BillingService implements OnModuleInit {
         0,
       );
 
+      const [insurer] = await manager.query(
+        'SELECT i."name", i."coverage" FROM "patients" p JOIN "insurers" i ON i."id" = p."insurerId" WHERE p."id" = $1',
+        [dto.patientId],
+      );
+      const shareCents = Math.round((totalCents * (insurer?.coverage ?? 0)) / 100);
+
       const invoice = manager.create(Invoice, {
         number,
         patient,
         appointment,
-        total: fromCents(totalCents),
+        total: fromCents(totalCents), insurerName: insurer?.name ?? null, insurerShare: fromCents(shareCents),
         paid: '0.00',
-        status: InvoiceStatus.Unpaid,
+        status: totalCents > 0 && shareCents === totalCents ? InvoiceStatus.Paid : InvoiceStatus.Unpaid,
         items: dto.items.map((i) =>
           manager.create(InvoiceItem, {
             description: i.description,
@@ -108,7 +114,7 @@ export class BillingService implements OnModuleInit {
         throw new BadRequestException('الفاتورة ملغية');
       }
 
-      const remaining = toCents(invoice.total) - toCents(invoice.paid);
+      const due = toCents(invoice.total) - toCents(invoice.insurerShare); const remaining = due - toCents(invoice.paid);
       const amount = toCents(dto.amount);
       if (remaining <= 0) {
         throw new BadRequestException('الفاتورة مدفوعة بالكامل');
@@ -130,7 +136,7 @@ export class BillingService implements OnModuleInit {
       const newPaid = toCents(invoice.paid) + amount;
       invoice.paid = fromCents(newPaid);
       invoice.status =
-        newPaid >= toCents(invoice.total)
+        newPaid >= due
           ? InvoiceStatus.Paid
           : InvoiceStatus.Partial;
       await manager.update(Invoice, invoice.id, {
