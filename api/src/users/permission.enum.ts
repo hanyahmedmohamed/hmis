@@ -6,4 +6,6 @@
   AttendanceEdit = 'attendance.edit',
   OvertimeApprove = 'overtime.approve',
   PayrollManage = 'payroll.manage',
+  InventoryManage = 'inventory.manage',
 }
+
