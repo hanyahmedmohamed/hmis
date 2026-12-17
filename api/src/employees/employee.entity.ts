@@ -1,4 +1,4 @@
-import {
+﻿import {
   Column,
   CreateDateColumn,
   Entity,
@@ -42,6 +42,9 @@ export class Employee {
  @Column({ default: false })
   overtimeEnabled: boolean;
 
+  @Column({ type: 'int', default: 0, select: false })
+  baseSalary: number;
+
   @CreateDateColumn()
   createdAt: Date;
 }
@@ -71,4 +74,5 @@ export class WorkSchedule {
   @Column({ type: 'int', default: 0 })
   graceMinutes: number;
 }
+
 

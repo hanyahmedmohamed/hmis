@@ -66,6 +66,7 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
             <Link to="/permissions">إدارة الصلاحيات ←</Link>
           </p>
         )}
+        {can('payroll.manage') && <p><Link to="/payroll">المرتبات ←</Link></p>}
         <p>
           <Link to="/patients">إدارة المرضى ←</Link>
         </p>
@@ -102,3 +103,4 @@ const canAttendance = ['attendance.view', 'attendance.record', 'attendance.edit'
     </div>
   );
 }
+
