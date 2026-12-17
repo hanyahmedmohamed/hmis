@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 
@@ -6,7 +6,7 @@ interface Summary {
   patients: { total: number; recent: number };
   appointments: { today: number; upcoming: number };
   beds: { total: number; occupied: number; occupancyPct: number };
-  revenue: { total: number; paid: number; outstanding: number };
+  revenue: { total: number; paid: number; outstanding: number; insurerDue: number };
   pharmacy: { lowStock: number; expiringBatches: number };
   bloodUnitsAvailable: number;
   pending: { lab: number; radiology: number; prescriptions: number };
@@ -54,7 +54,8 @@ export default function Reports() {
               <Card title="مواعيد اليوم" value={s.appointments.today} sub={`${s.appointments.upcoming} قادمة`} />
               <Card title="إشغال الأسرّة" value={`${s.beds.occupancyPct}%`} sub={`${s.beds.occupied} من ${s.beds.total}`} />
               <Card title="الإيرادات المحصّلة" value={money(s.revenue.paid)} sub={`من ${money(s.revenue.total)}`} />
-              <Card title="المتبقي للتحصيل" value={money(s.revenue.outstanding)} warn={s.revenue.outstanding > 0} />
+              <Card title="المتبقي على المرضى" value={money(s.revenue.outstanding)} warn={s.revenue.outstanding > 0} />
+              <Card title="المتبقي على التأمين" value={money(s.revenue.insurerDue)} warn={s.revenue.insurerDue > 0} />
               <Card title="أدوية ناقصة" value={s.pharmacy.lowStock} warn={s.pharmacy.lowStock > 0} />
               <Card title="دفعات تنتهي خلال 90 يوم" value={s.pharmacy.expiringBatches} warn={s.pharmacy.expiringBatches > 0} />
               <Card title="وحدات دم متاحة" value={s.bloodUnitsAvailable} />

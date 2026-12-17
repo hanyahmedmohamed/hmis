@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+﻿import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 const num = (v: unknown) => Number(v ?? 0);
@@ -33,8 +33,8 @@ export class ReportsService {
        FROM beds`,
     );
 
-    const revenue = await this.one<{ total: string; paid: string }>(
-      `SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(paid), 0) AS paid
+    const revenue = await this.one<{ total: string; paid: string; insurerDue: string }>(
+      `SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END), 0) AS paid, COALESCE(SUM("insurerShare") FILTER (WHERE "insurerCollectedAt" IS NULL), 0) AS "insurerDue"
        FROM invoices WHERE status <> 'void'`,
     );
 
@@ -68,7 +68,7 @@ export class ReportsService {
     const monthly: { month: string; total: string; paid: string }[] =
       await this.dataSource.query(
         `SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
-                SUM(total) AS total, SUM(paid) AS paid
+                SUM(total) AS total, SUM(paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END) AS paid
          FROM invoices
          WHERE status <> 'void' AND "createdAt" > NOW() - INTERVAL '6 months'
          GROUP BY 1 ORDER BY 1`,
@@ -93,7 +93,7 @@ export class ReportsService {
       revenue: {
         total: totalRev,
         paid: paidRev,
-        outstanding: Math.round((totalRev - paidRev) * 100) / 100,
+        outstanding: Math.round((totalRev - paidRev - num(revenue.insurerDue)) * 100) / 100, insurerDue: num(revenue.insurerDue),
       },
       pharmacy: { lowStock: num(lowDrugs.n), expiringBatches: num(expiring.n) },
       bloodUnitsAvailable: num(blood.n),
