@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react';
+﻿import LeaveBox from './LeaveBox';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -113,6 +114,8 @@ export default function Employees() {
           </section>
         )}
 
+        {canManage && <LeaveBox employees={list} />}
+
         <section style={{ ...box, overflowX: 'auto' }}>
           <table style={{ width: '100%', textAlign: 'right' }}>
             <thead>
@@ -144,3 +147,4 @@ export default function Employees() {
     </div>
   );
 }
+

@@ -13,11 +13,11 @@ export function summarize(
   hiredOn: string,
   isActive: boolean,
   schedule: ShiftDay[],
-  records: Rec[],
+  records: Rec[], leaveDates: string[] = [],
 ) {
   const [y, m] = month.split('-').map(Number);
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const attended = new Set(records.map((r) => r.shiftDate));
+  const attended = new Set([...records.map((r) => r.shiftDate), ...leaveDates]);
 
   let absentDays = 0;
   for (let d = 1; isActive && d <= lastDay; d++) {
@@ -42,3 +42,4 @@ export function summarize(
     rejectedOvertime: overtime('rejected'),
   };
 }
+
