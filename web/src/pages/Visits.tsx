@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react';
+﻿import ProfileBox from './ProfileBox';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -77,6 +78,7 @@ export default function Visits() {
           <p>الضغط: {v.bp ?? '—'} | النبض: {v.pulse ?? '—'} | الحرارة: {v.temp ?? '—'} | الأكسجين: {v.spo2 ?? '—'}</p>
           {v.diagnosis && <p>التشخيص: {v.diagnosis}<br />العلاج: {v.treatment}</p>}
           <button onClick={() => setFilter(v.patientId)}>تاريخ المريض</button>
+          {role !== 'receptionist' && <ProfileBox patientId={v.patientId} />}
           {v.status !== 'done' && role !== 'receptionist' && (
             <form onSubmit={(e) => send(e, 'patch', `/visits/${v.id}/vitals`)}>
               <input name="bp" placeholder="الضغط 120/80" />
@@ -109,4 +111,5 @@ export default function Visits() {
     </div>
   );
 }
+
 

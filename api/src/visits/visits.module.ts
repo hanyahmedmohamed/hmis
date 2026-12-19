@@ -1,4 +1,5 @@
-﻿import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+﻿import { ProfileController } from './profile.controller';
+import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
@@ -92,6 +93,7 @@ export class VisitsController {
   }
 }
 
-@Module({ controllers: [VisitsController] })
+@Module({ controllers: [VisitsController, ProfileController] })
 export class VisitsModule {}
+
 
