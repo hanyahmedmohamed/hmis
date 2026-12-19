@@ -34,6 +34,33 @@ function errorText(err: unknown) {
   return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
 }
 
+function printInvoice(inv: Invoice) {
+  const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const total = Number(inv.total);
+  const insurer = Number(inv.insurerShare);
+  const patientShare = total - insurer;
+  const paid = Number(inv.paid);
+  const remaining = Math.max(0, patientShare - paid);
+  const rows: [string, string][] = [
+    ['الإجمالي', total.toFixed(2)],
+    ['نصيب التأمين' + (inv.insurerName ? ' (' + esc(inv.insurerName) + ')' : ''), insurer.toFixed(2)],
+    ['المطلوب من المريض', patientShare.toFixed(2)],
+    ['المدفوع', paid.toFixed(2)],
+    ['المتبقي', remaining.toFixed(2)],
+  ];
+  const w = window.open('', '_blank', 'width=700,height=800');
+  if (!w) return;
+  w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(inv.number)}</title>
+<style>body{font-family:sans-serif;padding:32px}table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:10px;border-bottom:1px solid #cbd5e1}td:last-child{text-align:left;font-weight:600}</style></head><body>
+<h2>فاتورة ${esc(inv.number)}</h2>
+<p>المريض: ${esc(inv.patient.fullName)} (${esc(inv.patient.mrn)})</p>
+<p>التاريخ: ${new Date(inv.createdAt).toLocaleDateString('ar-EG')}</p>
+<table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
+</body></html>`);
+  w.document.close();
+  w.focus();
+  w.print();
+}
 export default function Invoices() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -141,7 +168,7 @@ export default function Invoices() {
                 <th>الإجمالي</th>
                 <th>التأمين</th><th>على المريض</th><th>المدفوع</th>
                 <th>الحالة</th>
-                <th>دفع</th>
+                <th>دفع</th><th></th>
               </tr>
             </thead>
             <tbody>
@@ -167,6 +194,7 @@ export default function Invoices() {
                       </span>
                     )}
                   </td>
+                  <td><button onClick={() => printInvoice(inv)}>طباعة</button></td>
                 </tr>
               ))}
             </tbody>
@@ -177,3 +205,4 @@ export default function Invoices() {
     </div>
   );
 }
+
