@@ -6,9 +6,10 @@ import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { both, searchText } from '../names';
 
-interface List { id: string; name: string; nameEn: string | null; isDefault: boolean }
+interface List { id: string; name: string; nameEn: string | null; isDefault: boolean; baseListId: string | null; basePct: string }
 interface Service { id: string; code: string; name: string; nameEn: string | null; category: string }
 interface Priced { id: string; price: string }
+interface Effective { serviceId: string; price: number; source: 'own' | 'derived'; fromListId: string }
 interface Named { id: string; name: string; price: string }
 interface Rule { category: string; discountPct: string; feePct: string; feeServiceId: string | null }
 interface Cat { name: string; nameEn: string | null }
@@ -22,6 +23,7 @@ export default function Prices() {
   const [listId, setListId] = useState('');
   const [services, setServices] = useState<Service[]>([]);
   const [priced, setPriced] = useState<Priced[]>([]);
+  const [effective, setEffective] = useState<Effective[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
   const [categories, setCategories] = useState<Cat[]>([]);
   const [drugs, setDrugs] = useState<Named[]>([]);
@@ -39,8 +41,8 @@ export default function Prices() {
       const [s, c] = await Promise.all([api.get('/catalog'), api.get('/categories')]);
       setServices(s.data); setCategories(c.data);
       if (cur) {
-        const [pr, ru] = await Promise.all([api.get(`/catalog/list/${cur}`), api.get(`/list-rules/${cur}`)]);
-        setPriced(pr.data); setRules(ru.data);
+        const [pr, ru, ef] = await Promise.all([api.get(`/catalog/list/${cur}`), api.get(`/list-rules/${cur}`), api.get(`/list-base/${cur}/effective`)]);
+        setPriced(pr.data); setRules(ru.data); setEffective(ef.data);
       }
     } catch {
       setMsg(t('تعذّر التحميل (محتاج صلاحية قايمة الأسعار)'));
@@ -85,7 +87,8 @@ export default function Prices() {
     act(async () => { await api.post(`/list-rules/${listId}/prices`, { rows }); form.reset(); }, t('تم تسعير الخدمات'));
   }
 
-  const priceOf = (sid: string) => priced.find((p) => p.id === sid);
+  const ownMap = new Map(priced.map((p) => [p.id, p]));
+  const effMap = new Map(effective.map((e) => [e.serviceId, e]));
   const ruleOf = (cat: string) => rules.find((r) => r.category === cat);
   const catEn = (name: string) => categories.find((c) => c.name === name)?.nameEn;
   const saveRule = (cat: string, patch: Partial<{ discountPct: number; feePct: number; feeServiceId: string | null }>) => {
@@ -93,8 +96,8 @@ export default function Prices() {
     act(() => api.put(`/list-rules/${listId}`, { category: cat, discountPct: Number(r?.discountPct ?? 0), feePct: Number(r?.feePct ?? 0), feeServiceId: r?.feeServiceId ?? null, ...patch }));
   };
 
-  const priceInput = (key: string, price: string, send: (p: number) => Promise<unknown>) => (
-    <input type="number" min={0} step="0.01" key={`${key}-${price}-${listId}`} defaultValue={price} placeholder={t("مش مسعّرة")} style={{ width: 100 }}
+  const priceInput = (key: string, price: string, send: (p: number) => Promise<unknown>, ph = t('مش مسعّرة')) => (
+    <input type="number" min={0} step="0.01" key={`${key}-${price}-${listId}`} defaultValue={price} placeholder={ph} style={{ width: 100 }}
       onBlur={(e) => { if (e.target.value !== '' && Number(e.target.value) !== Number(price)) act(() => send(Number(e.target.value))); }} />
   );
   const pct = (key: string, value: string | undefined, send: (p: number) => void) => (
@@ -104,7 +107,7 @@ export default function Prices() {
 
   if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية لقوائم الأسعار")}</p></div>;
 
-  const shown = services.filter((s) => (!filter || s.category === filter) && (!onlyPriced || priceOf(s.id)) && (!search || searchText(s.code, s.name, s.nameEn).includes(search.toLowerCase())));
+  const shown = services.filter((s) => (!filter || s.category === filter) && (!onlyPriced || effMap.has(s.id)) && (!search || searchText(s.code, s.name, s.nameEn).includes(search.toLowerCase())));
   const current = lists.find((l) => l.id === listId);
   const currentName = current ? both(current.name, current.nameEn) : '';
   const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
@@ -135,6 +138,23 @@ export default function Prices() {
           <button>{t("إنشاء")}</button>
         </form>
       </section>
+
+      {current && (
+        <section style={box}>
+          <h3 style={{ marginTop: 0 }}>{t("قايمة مبنية على قايمة")}</h3>
+          <p style={{ marginTop: 0, color: '#64748b' }}>{t("الخدمة اللي ليها سعر في القايمة دي بتاخد سعرها، والباقي بيتحسب من القايمة المصدر بالنسبة دي. اكتب رقم موجب للزيادة وسالب للخصم، مثال 20 يعني زيادة 20 في المية")}</p>
+          <form key={current.id + (current.baseListId ?? '') + current.basePct}
+            onSubmit={(e) => { const [, f] = fd(e); const base = String(f.get('baseListId')); act(() => api.put(`/list-base/${current.id}`, { baseListId: base || null, basePct: Number(f.get('basePct') || 0) })); }}
+            style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select name="baseListId" defaultValue={current.baseListId ?? ''}>
+              <option value="">{t("قايمة مستقلة")}</option>
+              {lists.filter((l) => l.id !== current.id).map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}</option>)}
+            </select>
+            <label>{t("زيادة أو خصم %")} <input name="basePct" type="number" step="0.01" min={-99.99} max={1000} defaultValue={Number(current.basePct) || ''} placeholder="0" style={{ width: 90 }} /></label>
+            <button>{t("حفظ")}</button>
+          </form>
+        </section>
+      )}
 
       <section style={box}>
         <h3 style={{ marginTop: 0 }}>{t("الأقسام في")} {currentName}: {t("خصم ونسبة خدمة طبية")}</h3>
@@ -169,7 +189,7 @@ export default function Prices() {
 
       <section style={box}>
         <h3 style={{ marginTop: 0 }}>{t("أسعار الخدمات")}: {currentName}</h3>
-        <p style={{ marginTop: 0, color: '#64748b' }}>{t("اكتب السعر قدام الخدمة عشان تتضاف للقايمة. الخدمات الجديدة بتتعمل من دليل الخدمات")}.</p>
+        <p style={{ marginTop: 0, color: '#64748b' }}>{t("اكتب سعر قدام الخدمة عشان يبقى لها سعر خاص في القايمة دي. لو القايمة مبنية على قايمة تانية، الخدمات من غير سعر بتتحسب تلقائي. الخدمات الجديدة بتتعمل من دليل الخدمات")}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           <input placeholder={t("بحث بالكود أو الاسم (عربي/English)")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260 }} />
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -179,15 +199,17 @@ export default function Prices() {
           <label><input type="checkbox" checked={onlyPriced} onChange={(e) => setOnlyPriced(e.target.checked)} /> {t("المسعّرة بس")}</label>
         </div>
         <table style={{ width: '100%', textAlign: 'start' }}>
-          <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>English</th><th>{t("القسم")}</th><th>{t("السعر")}</th><th></th></tr></thead>
+          <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>English</th><th>{t("القسم")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالقايمة")}</th><th></th></tr></thead>
           <tbody>
             {shown.map((s) => {
-              const p = priceOf(s.id);
+              const p = ownMap.get(s.id);
+              const e = effMap.get(s.id);
               return (
                 <tr key={s.id}>
                   <td dir="ltr" style={{ textAlign: dir() === 'rtl' ? 'right' : 'left' }}>{s.code}</td><td>{s.name}</td><td dir="ltr" style={{ textAlign: dir() === 'rtl' ? 'right' : 'left' }}>{s.nameEn ?? '—'}</td>
                   <td>{both(s.category, catEn(s.category))}</td>
-                  <td>{priceInput(s.id, p?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${s.id}`, { price: n }))}</td>
+                  <td>{e ? e.price : '—'} {e?.source === 'derived' && <small style={{ color: '#64748b' }}>{t("محسوب")}</small>}</td>
+                  <td>{priceInput(s.id, p?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${s.id}`, { price: n }), e ? t('محسوب') : t('مش مسعّرة'))}</td>
                   <td>{p && <button onClick={() => act(() => api.delete(`/catalog/list/${listId}/${s.id}`))}>{t("شيل من القايمة")}</button>}</td>
                 </tr>
               );

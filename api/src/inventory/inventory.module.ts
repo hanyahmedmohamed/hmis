@@ -1,4 +1,5 @@
-﻿import { NamesController } from './names.controller';
+﻿import { ListBaseController } from './list-base.controller';
+import { NamesController } from './names.controller';
 import { ListRulesController } from './list-rules.controller';
 import { CategoriesController } from './categories.controller';
 import { CatalogController } from './catalog.controller';
@@ -79,8 +80,9 @@ export class InventoryController {
   }
 }
 
-@Module({ controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController] })
+@Module({ controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController] })
 export class InventoryModule {}
+
 
 
 

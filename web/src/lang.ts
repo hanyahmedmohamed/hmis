@@ -94,6 +94,14 @@ const en: Record<string, string> = {
   'السعر النهائي': 'Final price',
   '(سعر خاص)': '(special price)',
   'تعذّر الحساب': 'Calculation failed',
+  'قايمة مبنية على قايمة': 'List based on another list',
+  'الخدمة اللي ليها سعر في القايمة دي بتاخد سعرها، والباقي بيتحسب من القايمة المصدر بالنسبة دي. اكتب رقم موجب للزيادة وسالب للخصم، مثال 20 يعني زيادة 20 في المية': 'A service with its own price in this list keeps it; the rest are calculated from the source list using this percentage. Use a positive number for markup and a negative number for discount. Example: 20 means +20 percent',
+  'قايمة مستقلة': 'Standalone list',
+  'زيادة أو خصم %': 'Markup or discount %',
+  'السعر الفعلي': 'Effective price',
+  'سعر خاص بالقايمة': 'List-specific price',
+  'محسوب': 'Calculated',
+  'اكتب سعر قدام الخدمة عشان يبقى لها سعر خاص في القايمة دي. لو القايمة مبنية على قايمة تانية، الخدمات من غير سعر بتتحسب تلقائي. الخدمات الجديدة بتتعمل من دليل الخدمات': 'Enter a price next to a service to give it its own price in this list. If the list is based on another list, services without a price are calculated automatically. New services are created in the Service Catalog.',
 };
 
 export const getLang = () => lang;
@@ -137,3 +145,4 @@ if (typeof document !== 'undefined') {
   if (!btn.parentElement) document.body.appendChild(btn);
   apply();
 }
+
