@@ -1,4 +1,6 @@
-﻿import Companies from './pages/Companies';
+﻿import Categories from './pages/Categories';
+import Catalog from './pages/Catalog';
+import Companies from './pages/Companies';
 import Prices from './pages/Prices';
 import Accounts from './pages/Accounts';
 import Visits from './pages/Visits';
@@ -85,12 +87,16 @@ export default function App() {
           <Route path="/accounts" element={<Protected any={['accounts.manage']}><Accounts /></Protected>} />
           <Route path="/prices" element={<Protected><Prices /></Protected>} />
           <Route path="/companies" element={<Protected any={['prices.manage']}><Companies /></Protected>} />
+          <Route path="/catalog" element={<Protected any={['prices.manage']}><Catalog /></Protected>} />
+          <Route path="/categories" element={<Protected any={['prices.manage']}><Categories /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
   );
 }
+
+
 
 
 

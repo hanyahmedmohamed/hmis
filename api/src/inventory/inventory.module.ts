@@ -1,4 +1,8 @@
-﻿import { PricesController } from './prices.controller';
+﻿import { NamesController } from './names.controller';
+import { ListRulesController } from './list-rules.controller';
+import { CategoriesController } from './categories.controller';
+import { CatalogController } from './catalog.controller';
+import { PricesController } from './prices.controller';
 import { PurchasesController } from './purchases.controller';
 import { BadRequestException, Body, Controller, Get, Module, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -75,7 +79,11 @@ export class InventoryController {
   }
 }
 
-@Module({ controllers: [InventoryController, PurchasesController, PricesController] })
+@Module({ controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController] })
 export class InventoryModule {}
+
+
+
+
 
 

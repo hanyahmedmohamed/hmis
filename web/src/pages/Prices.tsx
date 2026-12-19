@@ -3,12 +3,15 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import { both, searchText } from '../names';
 
-interface List { id: string; name: string; isDefault: boolean }
-interface Service { id: string; name: string; category: string; price: string; priced: boolean }
-interface Priced { id: string; name: string; price: string }
+interface List { id: string; name: string; nameEn: string | null; isDefault: boolean }
+interface Service { id: string; code: string; name: string; nameEn: string | null; category: string }
+interface Priced { id: string; price: string }
+interface Named { id: string; name: string; price: string }
+interface Rule { category: string; discountPct: string; feePct: string; feeServiceId: string | null }
+interface Cat { name: string; nameEn: string | null }
 
-const categories = ['أشعة', 'تحاليل', 'خدمات', 'أدوية', 'مستلزمات', 'مناظير', 'كلى', 'عيادات', 'أتعاب أطباء', 'مستلزمات خارجي', 'عمليات', 'طوارئ وإسعاف', 'رعاية مركزة', 'علاج طبيعي', 'بنك دم', 'باثولوجي', 'باكدجات'];
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 
 export default function Prices() {
@@ -16,27 +19,38 @@ export default function Prices() {
   const [lists, setLists] = useState<List[]>([]);
   const [listId, setListId] = useState('');
   const [services, setServices] = useState<Service[]>([]);
-  const [drugs, setDrugs] = useState<Priced[]>([]);
-  const [items, setItems] = useState<Priced[]>([]);
+  const [priced, setPriced] = useState<Priced[]>([]);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [categories, setCategories] = useState<Cat[]>([]);
+  const [drugs, setDrugs] = useState<Named[]>([]);
+  const [items, setItems] = useState<Named[]>([]);
   const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [onlyPriced, setOnlyPriced] = useState(false);
   const [msg, setMsg] = useState('');
 
   async function load(id = listId) {
     try {
-      const r = await api.get('/prices', { params: { listId: id || undefined } });
-      setLists(r.data.lists); setListId(r.data.current ?? '');
-      setServices(r.data.services); setDrugs(r.data.drugs); setItems(r.data.items);
+      const p = await api.get('/prices', { params: { listId: id || undefined } });
+      const cur: string = p.data.current ?? '';
+      setLists(p.data.lists); setListId(cur); setDrugs(p.data.drugs); setItems(p.data.items);
+      const [s, c] = await Promise.all([api.get('/catalog'), api.get('/categories')]);
+      setServices(s.data); setCategories(c.data);
+      if (cur) {
+        const [pr, ru] = await Promise.all([api.get(`/catalog/list/${cur}`), api.get(`/list-rules/${cur}`)]);
+        setPriced(pr.data); setRules(ru.data);
+      }
     } catch {
       setMsg('تعذّر التحميل (محتاج صلاحية قايمة الأسعار)');
     }
   }
   useEffect(() => { load(''); }, []);
 
-  async function act(fn: () => Promise<unknown>) {
+  async function act(fn: () => Promise<unknown>, ok = 'تم الحفظ') {
     setMsg('');
     try {
       await fn();
-      setMsg('تم الحفظ');
+      setMsg(ok);
       await load();
     } catch (err) {
       const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -49,109 +63,147 @@ export default function Prices() {
   function addList(e: FormEvent<HTMLFormElement>) {
     const [form, f] = fd(e);
     const copyFrom = String(f.get('copyFrom'));
+    const nameEn = String(f.get('nameEn')).trim();
     act(async () => {
       const r = await api.post('/prices/lists', { name: String(f.get('name')) });
+      if (nameEn) await api.put(`/names/list/${r.data.id}`, { nameEn });
       if (copyFrom) await api.post(`/prices/lists/${r.data.id}/copy`, { listId: copyFrom });
       form.reset();
       await load(r.data.id);
     });
   }
 
-  function addService(e: FormEvent<HTMLFormElement>) {
+  function importPrices(e: FormEvent<HTMLFormElement>) {
     const [form, f] = fd(e);
-    act(async () => {
-      await api.post('/prices/services', { name: String(f.get('name')), category: String(f.get('category')), price: Number(f.get('price')) }, { params: { listId } });
-      form.reset();
+    const rows = String(f.get('text')).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line) => {
+      const parts = line.split(/[,\t;]/).map((p) => p.trim());
+      return { code: parts[0], price: Number(parts[parts.length - 1]) };
     });
+    if (rows.some((r) => !r.code || Number.isNaN(r.price))) { setMsg('فيه سطر ناقص أو سعره مش رقم'); return; }
+    act(async () => { await api.post(`/list-rules/${listId}/prices`, { rows }); form.reset(); }, 'تم تسعير الخدمات');
   }
 
-  function addExisting(e: FormEvent<HTMLFormElement>) {
-    const [form, f] = fd(e);
-    act(async () => {
-      await api.put(`/prices/services/${String(f.get('serviceId'))}`, { price: Number(f.get('price')) }, { params: { listId } });
-      form.reset();
-    });
-  }
+  const priceOf = (sid: string) => priced.find((p) => p.id === sid);
+  const ruleOf = (cat: string) => rules.find((r) => r.category === cat);
+  const catEn = (name: string) => categories.find((c) => c.name === name)?.nameEn;
+  const saveRule = (cat: string, patch: Partial<{ discountPct: number; feePct: number; feeServiceId: string | null }>) => {
+    const r = ruleOf(cat);
+    act(() => api.put(`/list-rules/${listId}`, { category: cat, discountPct: Number(r?.discountPct ?? 0), feePct: Number(r?.feePct ?? 0), feeServiceId: r?.feeServiceId ?? null, ...patch }));
+  };
 
-  const priceInput = (id: string, price: string, send: (p: number) => Promise<unknown>) => (
-    <input type="number" min={0} step="0.01" key={`${id}-${price}-${listId}`} defaultValue={price} style={{ width: 100 }}
+  const priceInput = (key: string, price: string, send: (p: number) => Promise<unknown>) => (
+    <input type="number" min={0} step="0.01" key={`${key}-${price}-${listId}`} defaultValue={price} placeholder="مش مسعّرة" style={{ width: 100 }}
       onBlur={(e) => { if (e.target.value !== '' && Number(e.target.value) !== Number(price)) act(() => send(Number(e.target.value))); }} />
+  );
+  const pct = (key: string, value: string | undefined, send: (p: number) => void) => (
+    <input type="number" min={0} max={100} step="0.01" key={`${key}-${value}-${listId}`} defaultValue={value && Number(value) !== 0 ? value : ''} placeholder="0" style={{ width: 80 }}
+      onBlur={(e) => { const n = e.target.value === '' ? 0 : Number(e.target.value); if (n !== Number(value ?? 0)) send(n); }} />
   );
 
   if (!can('prices.manage')) return <div dir="rtl" style={{ padding: 24 }}><Link to="/">الرئيسية</Link><p>مفيش صلاحية لقوائم الأسعار</p></div>;
 
-  const inList = services.filter((s) => s.priced && (!filter || s.category === filter));
-  const notInList = services.filter((s) => !s.priced);
-  const currentName = lists.find((l) => l.id === listId)?.name ?? '';
+  const shown = services.filter((s) => (!filter || s.category === filter) && (!onlyPriced || priceOf(s.id)) && (!search || searchText(s.code, s.name, s.nameEn).includes(search.toLowerCase())));
+  const current = lists.find((l) => l.id === listId);
+  const currentName = current ? both(current.name, current.nameEn) : '';
+  const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
 
   return (
     <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <div><Link to="/">الرئيسية</Link> | <Link to="/companies">الشركات</Link></div>
+      <div><Link to="/">الرئيسية</Link> | <Link to="/catalog">دليل الخدمات</Link> | <Link to="/companies">الشركات</Link></div>
       <h2 style={{ margin: 0 }}>قوائم الأسعار</h2>
       {msg && <p style={{ margin: 0 }}>{msg}</p>}
 
       <section style={box}>
         <h3 style={{ marginTop: 0 }}>اختار القايمة</h3>
         <select value={listId} onChange={(e) => load(e.target.value)}>
-          {lists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? ' (أساسية)' : ''}</option>)}
+          {lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}{l.isDefault ? ' (أساسية)' : ''}</option>)}
         </select>
+        {current && (
+          <form key={current.id + (current.nameEn ?? '') + current.name} onSubmit={(e) => { const [, f] = fd(e); act(() => api.put(`/names/list/${current.id}`, { name: String(f.get('name')), nameEn: String(f.get('nameEn')) })); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <input name="name" defaultValue={current.name} required minLength={2} />
+            <input name="nameEn" defaultValue={current.nameEn ?? ''} dir="ltr" placeholder="English name" />
+            <button>حفظ الأسماء</button>
+          </form>
+        )}
         <h4>قايمة جديدة</h4>
         <form onSubmit={addList} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input name="name" placeholder="اسم القايمة" required minLength={2} />
-          <select name="copyFrom"><option value="">قايمة فاضية</option>{lists.map((l) => <option key={l.id} value={l.id}>نسخ أسعار {l.name}</option>)}</select>
+          <input name="name" placeholder="الاسم بالعربي" required minLength={2} />
+          <input name="nameEn" placeholder="English name" dir="ltr" />
+          <select name="copyFrom"><option value="">قايمة فاضية</option>{lists.map((l) => <option key={l.id} value={l.id}>نسخ أسعار {both(l.name, l.nameEn)}</option>)}</select>
           <button>إنشاء</button>
         </form>
       </section>
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>خدمات: {currentName}</h3>
-        <h4 style={{ margin: '0 0 8px' }}>خدمة جديدة</h4>
-        <form onSubmit={addService} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input name="name" placeholder="اسم الخدمة" required minLength={2} />
-          <select name="category">{categories.map((c) => <option key={c}>{c}</option>)}</select>
-          <input name="price" type="number" min={0} step="0.01" placeholder="السعر" required />
-          <button>إضافة للقايمة دي</button>
-        </form>
-        {notInList.length > 0 && (
-          <>
-            <h4 style={{ margin: '16px 0 8px' }}>إضافة خدمة موجودة في قايمة تانية</h4>
-            <form onSubmit={addExisting} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <select name="serviceId" required><option value="">الخدمة</option>{notInList.map((s) => <option key={s.id} value={s.id}>{s.category} - {s.name}</option>)}</select>
-              <input name="price" type="number" min={0} step="0.01" placeholder="السعر" required />
-              <button>إضافة</button>
-            </form>
-          </>
-        )}
-        <div style={{ margin: '16px 0 8px' }}>
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">كل الأقسام</option>
-            {categories.map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </div>
+        <h3 style={{ marginTop: 0 }}>الأقسام في {currentName}: خصم ونسبة خدمة طبية</h3>
         <table style={{ width: '100%', textAlign: 'right' }}>
-          <thead><tr><th>القسم</th><th>الخدمة</th><th>السعر</th><th></th></tr></thead>
+          <thead><tr><th>القسم</th><th>خصم %</th><th>نسبة الخدمة %</th><th>الخدمة الطبية (بتظهر سطر لوحدها)</th></tr></thead>
           <tbody>
-            {inList.map((s) => (
-              <tr key={s.id}>
-                <td>{s.category}</td><td>{s.name}</td>
-                <td>{priceInput(s.id, s.price, (p) => api.put(`/prices/services/${s.id}`, { price: p }, { params: { listId } }))}</td>
-                <td><button onClick={() => { if (confirm('حذف ' + s.name + ' من كل القوائم؟')) act(() => api.delete(`/prices/services/${s.id}`)); }}>حذف</button></td>
+            {categories.map((c) => (
+              <tr key={c.name}>
+                <td>{both(c.name, c.nameEn)}</td>
+                <td>{pct(`d-${c.name}`, ruleOf(c.name)?.discountPct, (n) => saveRule(c.name, { discountPct: n }))}</td>
+                <td>{pct(`f-${c.name}`, ruleOf(c.name)?.feePct, (n) => saveRule(c.name, { feePct: n }))}</td>
+                <td>
+                  <select value={ruleOf(c.name)?.feeServiceId ?? ''} onChange={(e) => saveRule(c.name, { feeServiceId: e.target.value || null })}>
+                    <option value="">—</option>
+                    {services.map((s) => <option key={s.id} value={s.id}>{s.code} - {both(s.name, s.nameEn)}</option>)}
+                  </select>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {inList.length === 0 && <p>مفيش خدمات في القايمة دي</p>}
+      </section>
+
+      <details style={box}>
+        <summary>لصق أسعار من إكسل (بالكود)</summary>
+        <p style={{ color: '#64748b' }}>كل سطر: الكود، السعر. الكود لازم يكون موجود في دليل الخدمات. مثال: <span dir="ltr">LR90, 450</span></p>
+        <form onSubmit={importPrices}>
+          <textarea name="text" rows={6} style={{ width: '100%', boxSizing: 'border-box' }} placeholder="LR90, 450" required />
+          <button>تسعير</button>
+        </form>
+      </details>
+
+      <section style={box}>
+        <h3 style={{ marginTop: 0 }}>أسعار الخدمات: {currentName}</h3>
+        <p style={{ marginTop: 0, color: '#64748b' }}>اكتب السعر قدام الخدمة عشان تتضاف للقايمة. الخدمات الجديدة بتتعمل من دليل الخدمات.</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <input placeholder="بحث بالكود أو الاسم (عربي/English)" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260 }} />
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">كل الأقسام</option>
+            {catOptions}
+          </select>
+          <label><input type="checkbox" checked={onlyPriced} onChange={(e) => setOnlyPriced(e.target.checked)} /> المسعّرة بس</label>
+        </div>
+        <table style={{ width: '100%', textAlign: 'right' }}>
+          <thead><tr><th>الكود</th><th>الاسم</th><th>English</th><th>القسم</th><th>السعر</th><th></th></tr></thead>
+          <tbody>
+            {shown.map((s) => {
+              const p = priceOf(s.id);
+              return (
+                <tr key={s.id}>
+                  <td dir="ltr" style={{ textAlign: 'right' }}>{s.code}</td><td>{s.name}</td><td dir="ltr" style={{ textAlign: 'right' }}>{s.nameEn ?? '—'}</td>
+                  <td>{both(s.category, catEn(s.category))}</td>
+                  <td>{priceInput(s.id, p?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${s.id}`, { price: n }))}</td>
+                  <td>{p && <button onClick={() => act(() => api.delete(`/catalog/list/${listId}/${s.id}`))}>شيل من القايمة</button>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {shown.length === 0 && <p>مفيش خدمات (ضيفها من دليل الخدمات)</p>}
       </section>
 
       <details style={box}>
         <summary>أسعار الأدوية والمستلزمات (من المخازن)</summary>
         <table style={{ width: '100%', textAlign: 'right', marginTop: 12 }}>
           <thead><tr><th>الدواء</th><th>سعر البيع</th></tr></thead>
-          <tbody>{drugs.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (p) => api.put(`/prices/drug/${d.id}`, { price: p }))}</td></tr>)}</tbody>
+          <tbody>{drugs.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (n) => api.put(`/prices/drug/${d.id}`, { price: n }))}</td></tr>)}</tbody>
         </table>
         <table style={{ width: '100%', textAlign: 'right', marginTop: 12 }}>
           <thead><tr><th>المستلزم</th><th>سعر البيع</th></tr></thead>
-          <tbody>{items.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (p) => api.put(`/prices/item/${d.id}`, { price: p }))}</td></tr>)}</tbody>
+          <tbody>{items.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (n) => api.put(`/prices/item/${d.id}`, { price: n }))}</td></tr>)}</tbody>
         </table>
       </details>
     </div>

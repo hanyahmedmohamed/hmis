@@ -1,6 +1,6 @@
 ﻿import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { IsIn, IsInt, IsNumber, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
+import { IsInt, IsNumber, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
@@ -10,14 +10,14 @@ export const CATEGORIES = ['أشعة', 'تحاليل', 'خدمات', 'أدوية
 
 export class ServicePriceDto {
   @IsString() @MinLength(2) name: string;
-  @IsIn(CATEGORIES) category: string;
+  @IsString() category: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price: number;
 }
 export class PriceDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price: number;
 }
 export class PackageItemDto {
-  @IsIn(CATEGORIES) category: string;
+  @IsString() category: string;
   @IsString() @MinLength(2) description: string;
   @IsInt() @Min(1) qty: number;
 }
@@ -32,7 +32,7 @@ export class ListDto {
   @IsUUID() listId: string;
 }
 export class PctDto {
-  @IsIn(CATEGORIES) category: string;
+  @IsString() category: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) pct: number;
 }
 
@@ -222,5 +222,6 @@ export class PricesController {
     return { price: final / 100, source: 'calculated' };
   }
 }
+
 
 
