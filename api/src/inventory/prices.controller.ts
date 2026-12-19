@@ -77,7 +77,9 @@ export class PricesController {
 
   @Post('services')
   @RequirePermissions(Permission.PricesManage)
-  async addService(@Body() d: ServicePriceDto, @Query('listId', new ParseUUIDPipe()) listId: string) {
+  async addService(@Body() d: ServicePriceDto, @Query('listId') listIdParam?: string) {
+    const listId = listIdParam || (await this.db.query('SELECT "id" FROM "price_lists" WHERE "isDefault"'))[0]?.id;
+    if (!listId) throw new BadRequestException('مفيش قايمة أساسية');
     await this.db.transaction(async (m) => {
       const [s] = await m.query(
         'INSERT INTO "price_list" ("name", "category", "price") VALUES ($1, $2, $3) ON CONFLICT ("name") DO UPDATE SET "category" = $2 RETURNING "id"',
@@ -90,7 +92,9 @@ export class PricesController {
 
   @Put('services/:id')
   @RequirePermissions(Permission.PricesManage)
-  async setService(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto, @Query('listId', new ParseUUIDPipe()) listId: string) {
+  async setService(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto, @Query('listId') listIdParam?: string) {
+    const listId = listIdParam || (await this.db.query('SELECT "id" FROM "price_lists" WHERE "isDefault"'))[0]?.id;
+    if (!listId) throw new BadRequestException('مفيش قايمة أساسية');
     await this.db.query('INSERT INTO "list_prices" ("listId", "serviceId", "price") VALUES ($1, $2, $3) ON CONFLICT ("listId", "serviceId") DO UPDATE SET "price" = $3', [listId, id, d.price]);
     return { ok: true };
   }
@@ -210,3 +214,4 @@ export class PricesController {
     return { price: final / 100, source: 'calculated' };
   }
 }
+
