@@ -165,6 +165,13 @@ export class PricesController {
     return { ok: true };
   }
 
+  @Put('companies/:id/fee')
+  @RequirePermissions(Permission.PricesManage)
+  async setCompanyFee(@Param('id', ParseUUIDPipe) id: string, @Body() d: PctDto) {
+    await this.db.query('INSERT INTO "company_category_rules" ("companyId", "category", "discountPct", "feePct") VALUES ($1, $2, 0, $3) ON CONFLICT ("companyId", "category") DO UPDATE SET "feePct" = $3', [id, d.category, d.pct]);
+    return { ok: true };
+  }
+
   @Put('companies/:id/service/:serviceId')
   @RequirePermissions(Permission.PricesManage)
   async setSpecial(@Param('id', ParseUUIDPipe) id: string, @Param('serviceId', ParseUUIDPipe) serviceId: string, @Body() d: PriceDto) {
@@ -206,12 +213,14 @@ export class PricesController {
       [companyId ?? null, serviceId],
     );
     if (!base) throw new BadRequestException('الخدمة مش مسعّرة في القايمة دي');
-    const [rule] = companyId ? await this.db.query('SELECT "discountPct" FROM "company_category_rules" WHERE "companyId" = $1 AND "category" = $2', [companyId, svc.category]) : [];
-    const [fee] = await this.db.query('SELECT "feePct" FROM "category_fees" WHERE "category" = $1', [svc.category]);
+    const [rule] = companyId ? await this.db.query('SELECT "discountPct", "feePct" FROM "company_category_rules" WHERE "companyId" = $1 AND "category" = $2', [companyId, svc.category]) : [];
+    const [globalFee] = await this.db.query('SELECT "feePct" FROM "category_fees" WHERE "category" = $1', [svc.category]);
+    const fee = companyId ? rule : globalFee;
     const cents = Math.round(Number(base.price) * 100);
     const discounted = Math.round(cents * (1 - Number(rule?.discountPct ?? 0) / 100));
     const final = Math.round(discounted * (1 + Number(fee?.feePct ?? 0) / 100));
     return { price: final / 100, source: 'calculated' };
   }
 }
+
 
