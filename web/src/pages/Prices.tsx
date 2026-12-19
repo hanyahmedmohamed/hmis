@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { t, useLang, dir } from '../lang';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -15,6 +16,7 @@ interface Cat { name: string; nameEn: string | null }
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 
 export default function Prices() {
+  useLang();
   const { can } = useAuth();
   const [lists, setLists] = useState<List[]>([]);
   const [listId, setListId] = useState('');
@@ -41,12 +43,12 @@ export default function Prices() {
         setPriced(pr.data); setRules(ru.data);
       }
     } catch {
-      setMsg('تعذّر التحميل (محتاج صلاحية قايمة الأسعار)');
+      setMsg(t('تعذّر التحميل (محتاج صلاحية قايمة الأسعار)'));
     }
   }
   useEffect(() => { load(''); }, []);
 
-  async function act(fn: () => Promise<unknown>, ok = 'تم الحفظ') {
+  async function act(fn: () => Promise<unknown>, ok = t('تم الحفظ')) {
     setMsg('');
     try {
       await fn();
@@ -54,7 +56,7 @@ export default function Prices() {
       await load();
     } catch (err) {
       const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
-      setMsg(Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ'));
+      setMsg(Array.isArray(m) ? m.join(' - ') : (m ?? t('حصل خطأ')));
     }
   }
 
@@ -79,8 +81,8 @@ export default function Prices() {
       const parts = line.split(/[,\t;]/).map((p) => p.trim());
       return { code: parts[0], price: Number(parts[parts.length - 1]) };
     });
-    if (rows.some((r) => !r.code || Number.isNaN(r.price))) { setMsg('فيه سطر ناقص أو سعره مش رقم'); return; }
-    act(async () => { await api.post(`/list-rules/${listId}/prices`, { rows }); form.reset(); }, 'تم تسعير الخدمات');
+    if (rows.some((r) => !r.code || Number.isNaN(r.price))) { setMsg(t('فيه سطر ناقص أو سعره مش رقم')); return; }
+    act(async () => { await api.post(`/list-rules/${listId}/prices`, { rows }); form.reset(); }, t('تم تسعير الخدمات'));
   }
 
   const priceOf = (sid: string) => priced.find((p) => p.id === sid);
@@ -92,7 +94,7 @@ export default function Prices() {
   };
 
   const priceInput = (key: string, price: string, send: (p: number) => Promise<unknown>) => (
-    <input type="number" min={0} step="0.01" key={`${key}-${price}-${listId}`} defaultValue={price} placeholder="مش مسعّرة" style={{ width: 100 }}
+    <input type="number" min={0} step="0.01" key={`${key}-${price}-${listId}`} defaultValue={price} placeholder={t("مش مسعّرة")} style={{ width: 100 }}
       onBlur={(e) => { if (e.target.value !== '' && Number(e.target.value) !== Number(price)) act(() => send(Number(e.target.value))); }} />
   );
   const pct = (key: string, value: string | undefined, send: (p: number) => void) => (
@@ -100,7 +102,7 @@ export default function Prices() {
       onBlur={(e) => { const n = e.target.value === '' ? 0 : Number(e.target.value); if (n !== Number(value ?? 0)) send(n); }} />
   );
 
-  if (!can('prices.manage')) return <div dir="rtl" style={{ padding: 24 }}><Link to="/">الرئيسية</Link><p>مفيش صلاحية لقوائم الأسعار</p></div>;
+  if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية لقوائم الأسعار")}</p></div>;
 
   const shown = services.filter((s) => (!filter || s.category === filter) && (!onlyPriced || priceOf(s.id)) && (!search || searchText(s.code, s.name, s.nameEn).includes(search.toLowerCase())));
   const current = lists.find((l) => l.id === listId);
@@ -108,36 +110,36 @@ export default function Prices() {
   const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <div><Link to="/">الرئيسية</Link> | <Link to="/catalog">دليل الخدمات</Link> | <Link to="/companies">الشركات</Link></div>
-      <h2 style={{ margin: 0 }}>قوائم الأسعار</h2>
+    <div dir={dir()} style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
+      <div><Link to="/">{t("الرئيسية")}</Link> | <Link to="/catalog">{t("دليل الخدمات")}</Link> | <Link to="/companies">{t("الشركات")}</Link></div>
+      <h2 style={{ margin: 0 }}>{t("قوائم الأسعار")}</h2>
       {msg && <p style={{ margin: 0 }}>{msg}</p>}
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>اختار القايمة</h3>
+        <h3 style={{ marginTop: 0 }}>{t("اختار القايمة")}</h3>
         <select value={listId} onChange={(e) => load(e.target.value)}>
-          {lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}{l.isDefault ? ' (أساسية)' : ''}</option>)}
+          {lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}{l.isDefault ? t(' (أساسية)') : ''}</option>)}
         </select>
         {current && (
           <form key={current.id + (current.nameEn ?? '') + current.name} onSubmit={(e) => { const [, f] = fd(e); act(() => api.put(`/names/list/${current.id}`, { name: String(f.get('name')), nameEn: String(f.get('nameEn')) })); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             <input name="name" defaultValue={current.name} required minLength={2} />
             <input name="nameEn" defaultValue={current.nameEn ?? ''} dir="ltr" placeholder="English name" />
-            <button>حفظ الأسماء</button>
+            <button>{t("حفظ الأسماء")}</button>
           </form>
         )}
-        <h4>قايمة جديدة</h4>
+        <h4>{t("قايمة جديدة")}</h4>
         <form onSubmit={addList} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input name="name" placeholder="الاسم بالعربي" required minLength={2} />
+          <input name="name" placeholder={t("الاسم بالعربي")} required minLength={2} />
           <input name="nameEn" placeholder="English name" dir="ltr" />
-          <select name="copyFrom"><option value="">قايمة فاضية</option>{lists.map((l) => <option key={l.id} value={l.id}>نسخ أسعار {both(l.name, l.nameEn)}</option>)}</select>
-          <button>إنشاء</button>
+          <select name="copyFrom"><option value="">{t("قايمة فاضية")}</option>{lists.map((l) => <option key={l.id} value={l.id}>{t("نسخ أسعار")} {both(l.name, l.nameEn)}</option>)}</select>
+          <button>{t("إنشاء")}</button>
         </form>
       </section>
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>الأقسام في {currentName}: خصم ونسبة خدمة طبية</h3>
-        <table style={{ width: '100%', textAlign: 'right' }}>
-          <thead><tr><th>القسم</th><th>خصم %</th><th>نسبة الخدمة %</th><th>الخدمة الطبية (بتظهر سطر لوحدها)</th></tr></thead>
+        <h3 style={{ marginTop: 0 }}>{t("الأقسام في")} {currentName}: {t("خصم ونسبة خدمة طبية")}</h3>
+        <table style={{ width: '100%', textAlign: 'start' }}>
+          <thead><tr><th>{t("القسم")}</th><th>{t("خصم %")}</th><th>{t("نسبة الخدمة %")}</th><th>{t("الخدمة الطبية (بتظهر سطر لوحدها)")}</th></tr></thead>
           <tbody>
             {categories.map((c) => (
               <tr key={c.name}>
@@ -157,55 +159,56 @@ export default function Prices() {
       </section>
 
       <details style={box}>
-        <summary>لصق أسعار من إكسل (بالكود)</summary>
-        <p style={{ color: '#64748b' }}>كل سطر: الكود، السعر. الكود لازم يكون موجود في دليل الخدمات. مثال: <span dir="ltr">LR90, 450</span></p>
+        <summary>{t("لصق أسعار من إكسل (بالكود)")}</summary>
+        <p style={{ color: '#64748b' }}>{t("كل سطر: الكود، السعر. الكود لازم يكون موجود في دليل الخدمات. مثال")}: <span dir="ltr">LR90, 450</span></p>
         <form onSubmit={importPrices}>
           <textarea name="text" rows={6} style={{ width: '100%', boxSizing: 'border-box' }} placeholder="LR90, 450" required />
-          <button>تسعير</button>
+          <button>{t("تسعير")}</button>
         </form>
       </details>
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>أسعار الخدمات: {currentName}</h3>
-        <p style={{ marginTop: 0, color: '#64748b' }}>اكتب السعر قدام الخدمة عشان تتضاف للقايمة. الخدمات الجديدة بتتعمل من دليل الخدمات.</p>
+        <h3 style={{ marginTop: 0 }}>{t("أسعار الخدمات")}: {currentName}</h3>
+        <p style={{ marginTop: 0, color: '#64748b' }}>{t("اكتب السعر قدام الخدمة عشان تتضاف للقايمة. الخدمات الجديدة بتتعمل من دليل الخدمات")}.</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          <input placeholder="بحث بالكود أو الاسم (عربي/English)" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260 }} />
+          <input placeholder={t("بحث بالكود أو الاسم (عربي/English)")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260 }} />
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">كل الأقسام</option>
+            <option value="">{t("كل الأقسام")}</option>
             {catOptions}
           </select>
-          <label><input type="checkbox" checked={onlyPriced} onChange={(e) => setOnlyPriced(e.target.checked)} /> المسعّرة بس</label>
+          <label><input type="checkbox" checked={onlyPriced} onChange={(e) => setOnlyPriced(e.target.checked)} /> {t("المسعّرة بس")}</label>
         </div>
-        <table style={{ width: '100%', textAlign: 'right' }}>
-          <thead><tr><th>الكود</th><th>الاسم</th><th>English</th><th>القسم</th><th>السعر</th><th></th></tr></thead>
+        <table style={{ width: '100%', textAlign: 'start' }}>
+          <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>English</th><th>{t("القسم")}</th><th>{t("السعر")}</th><th></th></tr></thead>
           <tbody>
             {shown.map((s) => {
               const p = priceOf(s.id);
               return (
                 <tr key={s.id}>
-                  <td dir="ltr" style={{ textAlign: 'right' }}>{s.code}</td><td>{s.name}</td><td dir="ltr" style={{ textAlign: 'right' }}>{s.nameEn ?? '—'}</td>
+                  <td dir="ltr" style={{ textAlign: dir() === 'rtl' ? 'right' : 'left' }}>{s.code}</td><td>{s.name}</td><td dir="ltr" style={{ textAlign: dir() === 'rtl' ? 'right' : 'left' }}>{s.nameEn ?? '—'}</td>
                   <td>{both(s.category, catEn(s.category))}</td>
                   <td>{priceInput(s.id, p?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${s.id}`, { price: n }))}</td>
-                  <td>{p && <button onClick={() => act(() => api.delete(`/catalog/list/${listId}/${s.id}`))}>شيل من القايمة</button>}</td>
+                  <td>{p && <button onClick={() => act(() => api.delete(`/catalog/list/${listId}/${s.id}`))}>{t("شيل من القايمة")}</button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        {shown.length === 0 && <p>مفيش خدمات (ضيفها من دليل الخدمات)</p>}
+        {shown.length === 0 && <p>{t("مفيش خدمات (ضيفها من دليل الخدمات)")}</p>}
       </section>
 
       <details style={box}>
-        <summary>أسعار الأدوية والمستلزمات (من المخازن)</summary>
-        <table style={{ width: '100%', textAlign: 'right', marginTop: 12 }}>
-          <thead><tr><th>الدواء</th><th>سعر البيع</th></tr></thead>
+        <summary>{t("أسعار الأدوية والمستلزمات (من المخازن)")}</summary>
+        <table style={{ width: '100%', textAlign: 'start', marginTop: 12 }}>
+          <thead><tr><th>{t("الدواء")}</th><th>{t("سعر البيع")}</th></tr></thead>
           <tbody>{drugs.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (n) => api.put(`/prices/drug/${d.id}`, { price: n }))}</td></tr>)}</tbody>
         </table>
-        <table style={{ width: '100%', textAlign: 'right', marginTop: 12 }}>
-          <thead><tr><th>المستلزم</th><th>سعر البيع</th></tr></thead>
+        <table style={{ width: '100%', textAlign: 'start', marginTop: 12 }}>
+          <thead><tr><th>{t("المستلزم")}</th><th>{t("سعر البيع")}</th></tr></thead>
           <tbody>{items.map((d) => <tr key={d.id}><td>{d.name}</td><td>{priceInput(d.id, d.price, (n) => api.put(`/prices/item/${d.id}`, { price: n }))}</td></tr>)}</tbody>
         </table>
       </details>
     </div>
   );
 }
+

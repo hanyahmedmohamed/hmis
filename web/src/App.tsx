@@ -1,4 +1,5 @@
-﻿import Categories from './pages/Categories';
+﻿import './lang';
+import Categories from './pages/Categories';
 import Catalog from './pages/Catalog';
 import Companies from './pages/Companies';
 import Prices from './pages/Prices';
@@ -95,6 +96,7 @@ export default function App() {
     </AuthProvider>
   );
 }
+
 
 
 

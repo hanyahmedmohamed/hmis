@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { t, useLang, dir } from '../lang';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -15,6 +16,7 @@ interface Cat { name: string; nameEn: string | null }
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 
 export default function Companies() {
+  useLang();
   const { can } = useAuth();
   const [lists, setLists] = useState<List[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -33,7 +35,7 @@ export default function Companies() {
       setCompanies(c.data.companies); setRules(c.data.rules); setSpecial(c.data.special);
       setServices(s.data); setCategories(k.data);
     } catch {
-      setMsg('تعذّر التحميل');
+      setMsg(t('تعذّر التحميل'));
     }
   }
   useEffect(() => { load(); }, []);
@@ -42,11 +44,11 @@ export default function Companies() {
     setMsg('');
     try {
       await fn();
-      setMsg('تم الحفظ');
+      setMsg(t('تم الحفظ'));
       await load();
     } catch (err) {
       const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
-      setMsg(Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ'));
+      setMsg(Array.isArray(m) ? m.join(' - ') : (m ?? t('حصل خطأ')));
     }
   }
 
@@ -66,23 +68,23 @@ export default function Companies() {
     setQuote('');
     try {
       const r = await api.get('/prices/quote', { params: { serviceId: String(f.get('serviceId')), companyId } });
-      setQuote(`السعر النهائي: ${r.data.price}${r.data.source === 'special' ? ' (سعر خاص)' : ''}`);
+      setQuote(`${t("السعر النهائي")}: ${r.data.price}${r.data.source === 'special' ? t(' (سعر خاص)') : ''}`);
     } catch (err) {
       const m = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
-      setQuote(m ?? 'تعذّر الحساب');
+      setQuote(m ?? t('تعذّر الحساب'));
     }
   }
 
-  if (!can('prices.manage')) return <div dir="rtl" style={{ padding: 24 }}><Link to="/">الرئيسية</Link><p>مفيش صلاحية</p></div>;
+  if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية")}</p></div>;
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <div><Link to="/">الرئيسية</Link> | <Link to="/catalog">دليل الخدمات</Link> | <Link to="/prices">قوائم الأسعار</Link></div>
-      <h2 style={{ margin: 0 }}>الشركات</h2>
+    <div dir={dir()} style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
+      <div><Link to="/">{t("الرئيسية")}</Link> | <Link to="/catalog">{t("دليل الخدمات")}</Link> | <Link to="/prices">{t("قوائم الأسعار")}</Link></div>
+      <h2 style={{ margin: 0 }}>{t("الشركات")}</h2>
       {msg && <p style={{ margin: 0 }}>{msg}</p>}
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>شركة جديدة</h3>
+        <h3 style={{ marginTop: 0 }}>{t("شركة جديدة")}</h3>
         <form onSubmit={(e) => {
           const [form, f] = fd(e);
           const nameEn = String(f.get('nameEn')).trim();
@@ -92,12 +94,12 @@ export default function Companies() {
             form.reset();
           });
         }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input name="name" placeholder="الاسم بالعربي" required minLength={2} />
+          <input name="name" placeholder={t("الاسم بالعربي")} required minLength={2} />
           <input name="nameEn" placeholder="English name" dir="ltr" />
-          <select name="listId" required><option value="">قايمة الأسعار</option>{lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}</option>)}</select>
-          <button>إضافة</button>
+          <select name="listId" required><option value="">{t("قايمة الأسعار")}</option>{lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}</option>)}</select>
+          <button>{t("إضافة")}</button>
         </form>
-        <h4>اختار شركة للتعديل</h4>
+        <h4>{t("اختار شركة للتعديل")}</h4>
         <select value={companyId} onChange={(e) => { setCompanyId(e.target.value); setQuote(''); }}>
           <option value="">—</option>
           {companies.map((c) => <option key={c.id} value={c.id}>{both(c.name, c.nameEn)}</option>)}
@@ -111,18 +113,18 @@ export default function Companies() {
             <form key={company.id + company.name + (company.nameEn ?? '')} onSubmit={(e) => { const [, f] = fd(e); act(() => api.put(`/names/company/${company.id}`, { name: String(f.get('name')), nameEn: String(f.get('nameEn')) })); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               <input name="name" defaultValue={company.name} required minLength={2} />
               <input name="nameEn" defaultValue={company.nameEn ?? ''} dir="ltr" placeholder="English name" />
-              <button>حفظ الأسماء</button>
+              <button>{t("حفظ الأسماء")}</button>
             </form>
-            <h4 style={{ margin: '0 0 8px' }}>قايمة الأسعار</h4>
+            <h4 style={{ margin: '0 0 8px' }}>{t("قايمة الأسعار")}</h4>
             <select value={company.listId} onChange={(e) => act(() => api.post('/prices/companies', { name: company.name, listId: e.target.value }))}>
               {lists.map((l) => <option key={l.id} value={l.id}>{both(l.name, l.nameEn)}</option>)}
             </select>
           </section>
 
           <section style={box}>
-            <h3 style={{ marginTop: 0 }}>الخصم ونسبة الخدمة الطبية لكل قسم</h3>
-            <table style={{ width: '100%', textAlign: 'right' }}>
-              <thead><tr><th>القسم</th><th>خصم %</th><th>نسبة الخدمة %</th></tr></thead>
+            <h3 style={{ marginTop: 0 }}>{t("الخصم ونسبة الخدمة الطبية لكل قسم")}</h3>
+            <table style={{ width: '100%', textAlign: 'start' }}>
+              <thead><tr><th>{t("القسم")}</th><th>{t("خصم %")}</th><th>{t("نسبة الخدمة %")}</th></tr></thead>
               <tbody>
                 {categories.map((c) => (
                   <tr key={c.name}>
@@ -136,25 +138,25 @@ export default function Companies() {
           </section>
 
           <section style={box}>
-            <h3 style={{ marginTop: 0 }}>أسعار خاصة لخدمات معينة</h3>
-            <p style={{ marginTop: 0, color: '#64748b' }}>السعر الخاص هو السعر النهائي، من غير خصم ولا نسبة خدمة.</p>
+            <h3 style={{ marginTop: 0 }}>{t("أسعار خاصة لخدمات معينة")}</h3>
+            <p style={{ marginTop: 0, color: '#64748b' }}>{t("السعر الخاص هو السعر النهائي، من غير خصم ولا نسبة خدمة")}.</p>
             {special.filter((p) => p.companyId === companyId).map((p) => (
               <div key={p.serviceId}>{svcLabel(p.serviceId)}: {p.price}{' '}
-                <button onClick={() => act(() => api.delete(`/prices/companies/${companyId}/service/${p.serviceId}`))}>حذف</button>
+                <button onClick={() => act(() => api.delete(`/prices/companies/${companyId}/service/${p.serviceId}`))}>{t("حذف")}</button>
               </div>
             ))}
             <form style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }} onSubmit={(e) => { const [form, f] = fd(e); act(async () => { await api.put(`/prices/companies/${companyId}/service/${String(f.get('serviceId'))}`, { price: Number(f.get('price')) }); form.reset(); }); }}>
-              <select name="serviceId" required><option value="">الخدمة</option>{svcOptions}</select>
-              <input name="price" type="number" min={0} step="0.01" placeholder="السعر الخاص" required />
-              <button>حفظ</button>
+              <select name="serviceId" required><option value="">{t("الخدمة")}</option>{svcOptions}</select>
+              <input name="price" type="number" min={0} step="0.01" placeholder={t("السعر الخاص")} required />
+              <button>{t("حفظ")}</button>
             </form>
           </section>
 
           <section style={box}>
-            <h3 style={{ marginTop: 0 }}>جرّب السعر النهائي</h3>
+            <h3 style={{ marginTop: 0 }}>{t("جرّب السعر النهائي")}</h3>
             <form style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} onSubmit={check}>
-              <select name="serviceId" required><option value="">الخدمة</option>{svcOptions}</select>
-              <button>احسب</button>
+              <select name="serviceId" required><option value="">{t("الخدمة")}</option>{svcOptions}</select>
+              <button>{t("احسب")}</button>
             </form>
             {quote && <p><strong>{quote}</strong></p>}
           </section>
@@ -163,3 +165,4 @@ export default function Companies() {
     </div>
   );
 }
+
