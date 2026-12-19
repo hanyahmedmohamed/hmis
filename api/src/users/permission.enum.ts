@@ -9,7 +9,9 @@
   InventoryManage = 'inventory.manage',
   PurchaseApprove = 'purchase.approve',
   AccountsManage = 'accounts.manage',
+  PricesManage = 'prices.manage',
 }
+
 
 
 
