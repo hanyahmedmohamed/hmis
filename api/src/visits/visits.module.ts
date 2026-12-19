@@ -22,6 +22,11 @@ export class CloseDto {
   @IsString() @MinLength(2) diagnosis: string;
   @IsString() @MinLength(2) treatment: string;
 }
+export class VisitRxDto {
+  @IsUUID() drugId: string;
+  @IsInt() @Min(1) quantity: number;
+  @IsOptional() @IsString() instructions?: string;
+}
 type U = { user: { email: string; role: string } };
 
 @Controller('visits')
@@ -50,6 +55,20 @@ export class VisitsController {
     return { ok: true };
   }
 
+  @Post(':id/prescribe')
+  @Roles(Role.Admin, Role.Doctor)
+  async prescribe(@Param('id', ParseUUIDPipe) id: string, @Body() d: VisitRxDto, @Req() req: U) {
+    const [visit] = await this.db.query('SELECT "id", "patientId", "status" FROM "visits" WHERE "id" = $1', [id]);
+    if (!visit || visit.status !== 'waiting') throw new BadRequestException('الزيارة مقفولة أو مش موجودة');
+    const [doctor] = await this.db.query('SELECT d."id" FROM "doctors" d JOIN "users" u ON u."id" = d."userId" WHERE u."email" = $1', [req.user.email]);
+    if (!doctor) throw new BadRequestException('حسابك مش مسجل في جدول الأطباء');
+    await this.db.transaction(async (m) => {
+      const [rx] = await m.query('INSERT INTO "prescriptions" ("patientId", "doctorId", "visitId") VALUES ($1, $2, $3) RETURNING "id"', [visit.patientId, doctor.id, id]);
+      await m.query('INSERT INTO "prescription_items" ("prescriptionId", "drugId", "quantity", "instructions") VALUES ($1, $2, $3, $4)', [rx.id, d.drugId, d.quantity, d.instructions ?? null]);
+    });
+    return { ok: true };
+  }
+
   @Patch(':id/vitals')
   @Roles(Role.Admin, Role.Doctor, Role.Nurse)
   async vitals(@Param('id', ParseUUIDPipe) id: string, @Body() d: VitalsDto) {
@@ -75,3 +94,4 @@ export class VisitsController {
 
 @Module({ controllers: [VisitsController] })
 export class VisitsModule {}
+

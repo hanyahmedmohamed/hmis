@@ -18,10 +18,12 @@ export default function Visits() {
   const [filter, setFilter] = useState('');
   const [type, setType] = useState('clinic');
   const [msg, setMsg] = useState('');
+  const [drugs, setDrugs] = useState<{ id: string; name: string }[]>([]);
 
   const load = () => api.get('/visits', { params: { patientId: filter || undefined } })
     .then((r) => setVisits(r.data)).catch(() => setMsg('تعذّر التحميل'));
   useEffect(() => { load(); }, [filter]);
+  useEffect(() => { api.get('/drugs/stock').then((r) => setDrugs(r.data)).catch(() => undefined); }, []);
   useEffect(() => { api.get('/patients').then((r) => setPatients(r.data)).catch(() => undefined); }, []);
 
   async function send(e: FormEvent<HTMLFormElement>, method: 'post' | 'patch', url: string) {
@@ -29,7 +31,7 @@ export default function Visits() {
     const form = e.currentTarget;
     const data: Record<string, string | number> = {};
     new FormData(form).forEach((v, k) => {
-      if (v !== '') data[k] = ['triage', 'pulse', 'temp', 'spo2'].includes(k) ? Number(v) : String(v);
+      if (v !== '') data[k] = ['triage', 'pulse', 'temp', 'spo2', 'quantity'].includes(k) ? Number(v) : String(v);
     });
     try {
       await api.request({ method, url, data });
@@ -85,6 +87,17 @@ export default function Visits() {
             </form>
           )}
           {v.status !== 'done' && (role === 'doctor' || role === 'admin') && (
+            <form onSubmit={(e) => send(e, 'post', `/visits/${v.id}/prescribe`)}>
+              <select name="drugId" required>
+                <option value="">الدواء</option>
+                {drugs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <input name="quantity" type="number" min={1} placeholder="الكمية" required />
+              <input name="instructions" placeholder="الجرعة" />
+              <button>وصف دواء</button>
+            </form>
+          )}
+          {v.status !== 'done' && (role === 'doctor' || role === 'admin') && (
             <form onSubmit={(e) => send(e, 'patch', `/visits/${v.id}/close`)}>
               <input name="diagnosis" placeholder="التشخيص" required />
               <input name="treatment" placeholder="العلاج" required />
@@ -96,3 +109,4 @@ export default function Visits() {
     </div>
   );
 }
+
