@@ -50,8 +50,7 @@ export default function PurchaseOrders() {
   const rv = (o: Order): Recv => recv[o.id] ?? { invoiceNo: '', invoiceDate: today(), rows: {} };
   const patchRecv = (o: Order, p: Partial<Recv>) => setRecv((s) => ({ ...s, [o.id]: { ...rv(o), ...p } }));
   const patchRow = (o: Order, lineId: string, p: Partial<Row>) =>
-    patchRecv(o, { rows: { ...rv(o).rows, [lineId]: { qty: '', batch: '', expiry: '', ...rv(o).rows[lineId], ...p } } });
-
+   patchRecv(o, { rows: { ...rv(o).rows, [lineId]: { qty: '', batch: '', expiry: '', ...(rv(o).rows[lineId] as Partial<{ qty: string; batch: string; expiry: string }> | undefined), ...p } } });
   async function receive(o: Order) {
     const x = rv(o);
     const lines = (o.lines ?? [])

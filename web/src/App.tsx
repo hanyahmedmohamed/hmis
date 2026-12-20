@@ -82,13 +82,13 @@ export default function App() {
           <Route path="/doctors" element={<Protected><Doctors /></Protected>} />
           <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
           <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
-          <Route path="/audit" element={<Protected><Audit /></Protected>} />
+          
           <Route path="/wards" element={<Protected><Wards /></Protected>} />
           <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />
           <Route path="/lab" element={<Protected><Lab /></Protected>} />
           <Route path="/radiology" element={<Protected><Radiology /></Protected>} />
           <Route path="/surgery" element={<Protected><Surgery /></Protected>} />
-          <Route path="/reports" element={<Protected><Reports /></Protected>} />
+        
           <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
           <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
           <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />
@@ -121,6 +121,11 @@ export default function App() {
 <Route path="/orders-in" element={<Protected><PatientOrders kind="inpatient" /></Protected>} />
 <Route path="/dispense" element={<Protected><PatientDispense /></Protected>} />
 <Route path="/issues-dispense" element={<Protected><IssuesDispense /></Protected>} />
+
+<Route path="/reports" element={<Protected adminOnly><Reports /></Protected>} />
+<Route path="/audit" element={<Protected adminOnly><Audit /></Protected>} />
+
+
           <Route path="*" element={<Navigate to="/" replace />} />
        
         </Routes>
