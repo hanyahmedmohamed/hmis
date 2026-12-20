@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,6 +18,8 @@ import { AddBatchDto } from './dto/add-batch.dto';
 import { CreateDrugDto } from './dto/create-drug.dto';
 import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { PharmacyService } from './pharmacy.service';
+
+type U = { user: { email: string } };
 
 @Controller()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -31,8 +34,8 @@ export class PharmacyController {
 
   @Post('drug-batches')
   @Roles(Role.Admin, Role.Pharmacist)
-  addBatch(@Body() dto: AddBatchDto) {
-    return this.service.addBatch(dto);
+  addBatch(@Body() dto: AddBatchDto, @Req() req: U) {
+    return this.service.addBatch(dto, req.user.email);
   }
 
   @Get('drugs/stock')
@@ -61,8 +64,8 @@ export class PharmacyController {
 
   @Patch('prescriptions/:id/dispense')
   @Roles(Role.Admin, Role.Pharmacist)
-  dispense(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.dispense(id);
+  dispense(@Param('id', ParseUUIDPipe) id: string, @Req() req: U) {
+    return this.service.dispense(id, req.user.email);
   }
 
   @Patch('prescriptions/:id/cancel')

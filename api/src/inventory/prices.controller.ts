@@ -1,10 +1,12 @@
-﻿import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { IsInt, IsNumber, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { Permission } from '../users/permission.enum';
+import { effectivePrices } from './list-pricing';
 
 export const CATEGORIES = ['أشعة', 'تحاليل', 'خدمات', 'أدوية', 'مستلزمات', 'مناظير', 'كلى', 'عيادات', 'أتعاب أطباء', 'مستلزمات خارجي', 'عمليات', 'طوارئ وإسعاف', 'رعاية مركزة', 'علاج طبيعي', 'بنك دم', 'باثولوجي', 'باكدجات'];
 
@@ -34,6 +36,40 @@ export class ListDto {
 export class PctDto {
   @IsString() category: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) pct: number;
+}
+// نسبة قسم للشركة: null = مش مكتوبة (الخصم ياخد العام، والنسبة تاخد نسبة القايمة)
+export class OptPctDto {
+  @IsString() category: string;
+  @ValidateIf((o: OptPctDto) => o.pct !== null)
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) pct: number | null;
+}
+export class GeneralPctDto {
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) pct: number;
+}
+export class BasketItemDto {
+  @IsUUID() serviceId: string;
+  @IsInt() @Min(1) @Max(10000) qty: number;
+}
+export class BasketDto {
+  @IsOptional() @IsUUID() companyId?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => BasketItemDto) items: BasketItemDto[];
+}
+
+interface QuoteLine {
+  serviceId: string;
+  category: string;
+  qty: number;
+  unitPrice: number;
+  source: 'special' | 'calculated';
+  listPrice: number | null;
+  discountPct: number;
+}
+interface FeeLine {
+  category: string;
+  serviceId: string | null;
+  pct: number;
+  base: number;
+  amount: number;
 }
 
 @Controller('prices')
@@ -141,14 +177,15 @@ export class PricesController {
   @Get('companies')
   @RequirePermissions(Permission.PricesManage)
   async companies() {
-    const [companies, rules, special, fees, services] = await Promise.all([
+    const [companies, rules, special, fees, services, listRules] = await Promise.all([
       this.db.query('SELECT c.*, l."name" AS "listName" FROM "companies" c JOIN "price_lists" l ON l."id" = c."listId" ORDER BY c."name"'),
       this.db.query('SELECT * FROM "company_category_rules"'),
       this.db.query('SELECT p.*, s."name" AS "service" FROM "company_service_prices" p JOIN "price_list" s ON s."id" = p."serviceId"'),
       this.db.query('SELECT * FROM "category_fees"'),
       this.db.query('SELECT "id", "name" FROM "price_list" ORDER BY "name"'),
+      this.db.query('SELECT "listId", "category", "feePct", "feeServiceId" FROM "list_category_rules"'),
     ]);
-    return { companies, rules, special, fees, services };
+    return { companies, rules, special, fees, services, listRules };
   }
 
   @Post('companies')
@@ -158,17 +195,25 @@ export class PricesController {
     return rows[0];
   }
 
+  // الخصم العام على الشركة كلها (الأقسام اللي ليها خصم خاص بتاخد خصمها)
+  @Put('companies/:id/general-discount')
+  @RequirePermissions(Permission.PricesManage)
+  async setGeneralDiscount(@Param('id', ParseUUIDPipe) id: string, @Body() d: GeneralPctDto) {
+    await this.db.query('UPDATE "companies" SET "discountPct" = $2 WHERE "id" = $1', [id, d.pct]);
+    return { ok: true };
+  }
+
   @Put('companies/:id/discount')
   @RequirePermissions(Permission.PricesManage)
-  async setDiscount(@Param('id', ParseUUIDPipe) id: string, @Body() d: PctDto) {
+  async setDiscount(@Param('id', ParseUUIDPipe) id: string, @Body() d: OptPctDto) {
     await this.db.query('INSERT INTO "company_category_rules" ("companyId", "category", "discountPct") VALUES ($1, $2, $3) ON CONFLICT ("companyId", "category") DO UPDATE SET "discountPct" = $3', [id, d.category, d.pct]);
     return { ok: true };
   }
 
   @Put('companies/:id/fee')
   @RequirePermissions(Permission.PricesManage)
-  async setCompanyFee(@Param('id', ParseUUIDPipe) id: string, @Body() d: PctDto) {
-    await this.db.query('INSERT INTO "company_category_rules" ("companyId", "category", "discountPct", "feePct") VALUES ($1, $2, 0, $3) ON CONFLICT ("companyId", "category") DO UPDATE SET "feePct" = $3', [id, d.category, d.pct]);
+  async setCompanyFee(@Param('id', ParseUUIDPipe) id: string, @Body() d: OptPctDto) {
+    await this.db.query('INSERT INTO "company_category_rules" ("companyId", "category", "discountPct", "feePct") VALUES ($1, $2, NULL, $3) ON CONFLICT ("companyId", "category") DO UPDATE SET "feePct" = $3', [id, d.category, d.pct]);
     return { ok: true };
   }
 
@@ -200,28 +245,92 @@ export class PricesController {
     return this.finalPrice(serviceId, companyId);
   }
 
+  // سلة خدمات: أسعار الخدمات + سطر الخدمة الطبية لكل قسم لوحده
+  @Post('quote-basket')
+  @RequirePermissions(Permission.PricesManage)
+  async basket(@Body() d: BasketDto) {
+    const { lines, feeLines } = await this.quoteBasket(d.items, d.companyId);
+    const linesCents = lines.reduce((s, l) => s + l.qty * Math.round(l.unitPrice * 100), 0);
+    const feeCents = feeLines.reduce((s, f) => s + Math.round(f.amount * 100), 0);
+    return {
+      lines: lines.map((l) => ({ ...l, total: (l.qty * Math.round(l.unitPrice * 100)) / 100 })),
+      feeLines,
+      total: (linesCents + feeCents) / 100,
+    };
+  }
+
+  // سعر خدمة واحدة: السعر بعد الخصم (من غير نسبة الخدمة) + سطر الخدمة الطبية لو فيه
   async finalPrice(serviceId: string, companyId?: string) {
-    const [svc] = await this.db.query('SELECT "category" FROM "price_list" WHERE "id" = $1', [serviceId]);
-    if (!svc) throw new BadRequestException('الخدمة مش موجودة');
+    const { lines, feeLines } = await this.quoteBasket([{ serviceId, qty: 1 }], companyId);
+    const l = lines[0];
+    return { price: l.unitPrice, source: l.source, listPrice: l.listPrice, discountPct: l.discountPct, fee: feeLines[0] ?? null };
+  }
+
+  /*
+   ترتيب الحساب:
+   1) السعر الفعلي للقايمة (بيمشي على سلسلة القوايم المبنية على بعض)
+   2) سعر خاص للشركة لخدمة: هو النهائي من غير خصم ولا نسبة خدمة
+   3) الخصم: خصم القسم للشركة لو مكتوب، وإلا الخصم العام للشركة
+   4) نسبة الخدمة الطبية: نسبة القسم عند الشركة لو مكتوبة، وإلا نسبة قسم القايمة؛ تتحسب على مجموع القسم بعد الخصم
+  */
+  async quoteBasket(items: { serviceId: string; qty: number }[], companyId?: string) {
+    const ids = [...new Set(items.map((i) => i.serviceId))];
+
+    let listId: string;
+    let generalDiscount = 0;
     if (companyId) {
-      const [sp] = await this.db.query('SELECT "price" FROM "company_service_prices" WHERE "companyId" = $1 AND "serviceId" = $2', [companyId, serviceId]);
-      if (sp) return { price: Number(sp.price), source: 'special' };
+      const [c] = await this.db.query('SELECT "listId", "discountPct" FROM "companies" WHERE "id" = $1', [companyId]);
+      if (!c) throw new BadRequestException('الشركة مش موجودة');
+      listId = c.listId;
+      generalDiscount = Number(c.discountPct ?? 0);
+    } else {
+      const [d] = await this.db.query('SELECT "id" FROM "price_lists" WHERE "isDefault"');
+      if (!d) throw new BadRequestException('مفيش قايمة أساسية');
+      listId = d.id;
     }
-    const [base] = await this.db.query(
-      `SELECT lp."price" FROM "list_prices" lp
-       WHERE lp."serviceId" = $2 AND lp."listId" = COALESCE((SELECT "listId" FROM "companies" WHERE "id" = $1::uuid), (SELECT "id" FROM "price_lists" WHERE "isDefault"))`,
-      [companyId ?? null, serviceId],
-    );
-    if (!base) throw new BadRequestException('الخدمة مش مسعّرة في القايمة دي');
-    const [rule] = companyId ? await this.db.query('SELECT "discountPct", "feePct" FROM "company_category_rules" WHERE "companyId" = $1 AND "category" = $2', [companyId, svc.category]) : [];
-    const [globalFee] = await this.db.query('SELECT "feePct" FROM "category_fees" WHERE "category" = $1', [svc.category]);
-    const fee = companyId ? rule : globalFee;
-    const cents = Math.round(Number(base.price) * 100);
-    const discounted = Math.round(cents * (1 - Number(rule?.discountPct ?? 0) / 100));
-    const final = Math.round(discounted * (1 + Number(fee?.feePct ?? 0) / 100));
-    return { price: final / 100, source: 'calculated' };
+
+    const svcs: { id: string; category: string }[] = await this.db.query('SELECT "id", "category" FROM "price_list" WHERE "id" = ANY($1::uuid[])', [ids]);
+    const catOf = new Map(svcs.map((s) => [s.id, s.category]));
+    if (ids.some((id) => !catOf.has(id))) throw new BadRequestException('الخدمة مش موجودة');
+
+    const eff = await effectivePrices(this.db, listId);
+    const listRules: { category: string; feePct: string; feeServiceId: string | null }[] = await this.db.query('SELECT "category", "feePct", "feeServiceId" FROM "list_category_rules" WHERE "listId" = $1', [listId]);
+    const listRule = new Map(listRules.map((r) => [r.category, r]));
+
+    const special = new Map<string, number>();
+    const compRule = new Map<string, { discountPct: string | null; feePct: string | null }>();
+    if (companyId) {
+      const sp: { serviceId: string; price: string }[] = await this.db.query('SELECT "serviceId", "price" FROM "company_service_prices" WHERE "companyId" = $1 AND "serviceId" = ANY($2::uuid[])', [companyId, ids]);
+      for (const r of sp) special.set(r.serviceId, Number(r.price));
+      const cr: { category: string; discountPct: string | null; feePct: string | null }[] = await this.db.query('SELECT "category", "discountPct", "feePct" FROM "company_category_rules" WHERE "companyId" = $1', [companyId]);
+      for (const r of cr) compRule.set(r.category, r);
+    }
+
+    const lines = items.map((it): QuoteLine => {
+      const category = catOf.get(it.serviceId)!;
+      const sp = special.get(it.serviceId);
+      if (sp !== undefined) return { serviceId: it.serviceId, category, qty: it.qty, unitPrice: sp, source: 'special', listPrice: null, discountPct: 0 };
+      const e = eff.get(it.serviceId);
+      if (!e) throw new BadRequestException('الخدمة مش مسعّرة في القايمة دي');
+      const catDiscount = compRule.get(category)?.discountPct;
+      const discountPct = catDiscount != null ? Number(catDiscount) : generalDiscount;
+      const netCents = Math.round((Math.round(e.price * 100) * (10000 - Math.round(discountPct * 100))) / 10000);
+      return { serviceId: it.serviceId, category, qty: it.qty, unitPrice: netCents / 100, source: 'calculated', listPrice: e.price, discountPct };
+    });
+
+    // سطر الخدمة الطبية: على الخدمات المحسوبة بس (السعر الخاص نهائي)
+    const baseByCat = new Map<string, number>();
+    for (const l of lines) {
+      if (l.source !== 'calculated') continue;
+      baseByCat.set(l.category, (baseByCat.get(l.category) ?? 0) + l.qty * Math.round(l.unitPrice * 100));
+    }
+    const feeLines: FeeLine[] = [];
+    for (const [category, cents] of baseByCat) {
+      const own = compRule.get(category)?.feePct;
+      const pct = own != null ? Number(own) : Number(listRule.get(category)?.feePct ?? 0);
+      if (pct <= 0) continue;
+      feeLines.push({ category, serviceId: listRule.get(category)?.feeServiceId ?? null, pct, base: cents / 100, amount: Math.round((cents * pct) / 100) / 100 });
+    }
+    return { lines, feeLines };
   }
 }
-
-
-

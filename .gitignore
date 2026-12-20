@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.sql
+api/inv-dump.txt
+context.txt
+context2.txt
+dist/

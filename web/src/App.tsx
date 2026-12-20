@@ -31,6 +31,21 @@ import Permissions from './pages/Permissions';
 import Payroll from './pages/Payroll';
 import Employees from './pages/Employees';
 import AttendanceReport from './pages/AttendanceReport';
+import Stores from './pages/Stores';
+import Items from './pages/Items';
+import Issues from './pages/Issues';
+import StorePermissions from './pages/StorePermissions';
+import PurchaseRequests from './pages/PurchaseRequests';
+import PricingTiers from './pages/PricingTiers';
+import PurchaseOrders from './pages/PurchaseOrders';
+import Returns from './pages/Returns';
+import StockMenu from './pages/StockMenu';
+import StockReports from './pages/StockReports';
+import Adjustments from './pages/Adjustments';
+import SupplierAccounts from './pages/SupplierAccounts';
+import PatientOrders from './pages/PatientOrders';
+import PatientDispense from './pages/PatientDispense';
+import IssuesDispense from './pages/IssuesDispense';
 
 function Protected({
   children,
@@ -89,8 +104,25 @@ export default function App() {
           <Route path="/prices" element={<Protected><Prices /></Protected>} />
           <Route path="/companies" element={<Protected any={['prices.manage']}><Companies /></Protected>} />
           <Route path="/catalog" element={<Protected any={['prices.manage']}><Catalog /></Protected>} />
-          <Route path="/categories" element={<Protected any={['prices.manage']}><Categories /></Protected>} />
+           <Route path="/categories" element={<Protected any={['prices.manage']}><Categories /></Protected>} />
+          <Route path="/stores" element={<Protected><Stores /></Protected>} />
+          <Route path="/items" element={<Protected any={['inventory.manage']}><Items /></Protected>} />
+<Route path="/issues" element={<Protected><Issues /></Protected>} />
+<Route path="/store-permissions" element={<Protected adminOnly><StorePermissions /></Protected>} />
+<Route path="/purchase-requests" element={<Protected><PurchaseRequests /></Protected>} />
+<Route path="/pricing-tiers" element={<Protected any={['accounts.manage', 'inventory.manage']}><PricingTiers /></Protected>} />
+<Route path="/purchase-orders" element={<Protected><PurchaseOrders /></Protected>} />
+<Route path="/returns" element={<Protected><Returns /></Protected>} />
+<Route path="/stock" element={<Protected><StockMenu /></Protected>} />
+<Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
+<Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />
+<Route path="/supplier-accounts" element={<Protected any={['accounts.manage']}><SupplierAccounts /></Protected>} />
+<Route path="/orders-out" element={<Protected><PatientOrders kind="outpatient" /></Protected>} />
+<Route path="/orders-in" element={<Protected><PatientOrders kind="inpatient" /></Protected>} />
+<Route path="/dispense" element={<Protected><PatientDispense /></Protected>} />
+<Route path="/issues-dispense" element={<Protected><IssuesDispense /></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
+       
         </Routes>
       </BrowserRouter>
     </AuthProvider>

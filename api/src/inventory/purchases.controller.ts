@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { Permission } from '../users/permission.enum';
+import { StockService } from './stock.service';
 
 export class OrderDto {
   @IsUUID() supplierId: string;
@@ -30,7 +31,7 @@ const BALANCE = `COALESCE((SELECT SUM("qty" * "unitCost") FROM "inv_orders" WHER
 @Controller('purchases')
 @UseGuards(AuthGuard('jwt'), PermissionsGuard)
 export class PurchasesController {
-  constructor(private db: DataSource) {}
+  constructor(private db: DataSource, private stock: StockService) {}
 
   @Get()
   @RequirePermissions(Permission.InventoryManage, Permission.PurchaseApprove)
@@ -81,7 +82,10 @@ export class PurchasesController {
         await m.query('INSERT INTO "drug_batches" ("drugId", "batchNumber", "quantity", "expiryDate") VALUES ($1, $2, $3, $4)', [o.drugId, d.batchNumber, o.qty, d.expiryDate]);
         await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = $1', [o.drugId, d.salePrice]);
       } else {
-        await m.query('UPDATE "inv_items" SET "qty" = "qty" + $2, "salePrice" = $3 WHERE "id" = $1', [o.itemId, o.qty, d.salePrice]);
+        const [main] = await m.query('SELECT "id" FROM "stores" WHERE "isMain"');
+        if (!main) throw new BadRequestException('مفيش مخزن رئيسي');
+        await this.stock.move(m, { storeId: main.id, itemId: o.itemId, qty: o.qty, type: 'receipt', unitCost: Number(o.unitCost), batchNumber: d.batchNumber, expiryDate: d.expiryDate ?? null, refType: 'order', refId: o.id, byUser: req.user.email });
+        await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [o.itemId, d.salePrice]);
         await m.query(`INSERT INTO "inv_moves" ("itemId", "type", "qty", "unitCost", "supplierId", "byUser") VALUES ($1, 'in', $2, $3, $4, $5)`, [o.itemId, o.qty, o.unitCost, o.supplierId, req.user.email]);
       }
     });

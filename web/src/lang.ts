@@ -94,6 +94,9 @@ const en: Record<string, string> = {
   'السعر النهائي': 'Final price',
   '(سعر خاص)': '(special price)',
   'تعذّر الحساب': 'Calculation failed',
+  'نسبة البناء %': 'Build %',
+  'نسبة البناء ونسبة خدمة طبية': 'build % and medical service %',
+  'النسبة العامة بتتطبق على كل الأقسام. في جدول الأقسام تحت تقدر تكتب نسبة مختلفة لقسم معين مثل أشعة -50، والقسم الفاضي ياخد العامة. الخدمة اللي ليها سعر مكتوب بتاخده زي ما هو. موجب للزيادة وسالب للخصم': 'The general percentage applies to all categories. In the categories table below you can enter a different percentage for a specific category, for example Radiology -50; an empty category uses the general one. A service with its own price keeps it as is. Positive means markup, negative means discount.',
   'قايمة مبنية على قايمة': 'List based on another list',
   'الخدمة اللي ليها سعر في القايمة دي بتاخد سعرها، والباقي بيتحسب من القايمة المصدر بالنسبة دي. اكتب رقم موجب للزيادة وسالب للخصم، مثال 20 يعني زيادة 20 في المية': 'A service with its own price in this list keeps it; the rest are calculated from the source list using this percentage. Use a positive number for markup and a negative number for discount. Example: 20 means +20 percent',
   'قايمة مستقلة': 'Standalone list',
@@ -145,4 +148,5 @@ if (typeof document !== 'undefined') {
   if (!btn.parentElement) document.body.appendChild(btn);
   apply();
 }
+
 

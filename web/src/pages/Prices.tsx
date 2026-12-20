@@ -11,7 +11,7 @@ interface Service { id: string; code: string; name: string; nameEn: string | nul
 interface Priced { id: string; price: string }
 interface Effective { serviceId: string; price: number; source: 'own' | 'derived'; fromListId: string }
 interface Named { id: string; name: string; price: string }
-interface Rule { category: string; discountPct: string; feePct: string; feeServiceId: string | null }
+interface Rule { category: string; basePct: string | null; feePct: string; feeServiceId: string | null }
 interface Cat { name: string; nameEn: string | null }
 
 const box = { background: 'white', padding: 20, borderRadius: 12 };
@@ -91,9 +91,9 @@ export default function Prices() {
   const effMap = new Map(effective.map((e) => [e.serviceId, e]));
   const ruleOf = (cat: string) => rules.find((r) => r.category === cat);
   const catEn = (name: string) => categories.find((c) => c.name === name)?.nameEn;
-  const saveRule = (cat: string, patch: Partial<{ discountPct: number; feePct: number; feeServiceId: string | null }>) => {
+  const saveRule = (cat: string, patch: Partial<{ basePct: number | null; feePct: number; feeServiceId: string | null }>) => {
     const r = ruleOf(cat);
-    act(() => api.put(`/list-rules/${listId}`, { category: cat, discountPct: Number(r?.discountPct ?? 0), feePct: Number(r?.feePct ?? 0), feeServiceId: r?.feeServiceId ?? null, ...patch }));
+    act(() => api.put(`/list-rules/${listId}`, { category: cat, basePct: r?.basePct == null ? null : Number(r.basePct), feePct: Number(r?.feePct ?? 0), feeServiceId: r?.feeServiceId ?? null, ...patch }));
   };
 
   const priceInput = (key: string, price: string, send: (p: number) => Promise<unknown>, ph = t('مش مسعّرة')) => (
@@ -104,12 +104,24 @@ export default function Prices() {
     <input type="number" min={0} max={100} step="0.01" key={`${key}-${value}-${listId}`} defaultValue={value && Number(value) !== 0 ? value : ''} placeholder="0" style={{ width: 80 }}
       onBlur={(e) => { const n = e.target.value === '' ? 0 : Number(e.target.value); if (n !== Number(value ?? 0)) send(n); }} />
   );
+  const buildPct = (cat: string, general: number) => {
+    const value = ruleOf(cat)?.basePct ?? null;
+    return (
+      <input type="number" min={-99.99} max={1000} step="0.01" key={`b-${cat}-${value}-${listId}`} defaultValue={value ?? ''} placeholder={String(general)} style={{ width: 80 }}
+        onBlur={(e) => {
+          const n = e.target.value === '' ? null : Number(e.target.value);
+          if (n !== (value == null ? null : Number(value))) saveRule(cat, { basePct: n });
+        }} />
+    );
+  };
 
   if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية لقوائم الأسعار")}</p></div>;
 
   const shown = services.filter((s) => (!filter || s.category === filter) && (!onlyPriced || effMap.has(s.id)) && (!search || searchText(s.code, s.name, s.nameEn).includes(search.toLowerCase())));
   const current = lists.find((l) => l.id === listId);
   const currentName = current ? both(current.name, current.nameEn) : '';
+  const derived = !!current?.baseListId;
+  const general = Number(current?.basePct ?? 0) || 0;
   const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
 
   return (
@@ -142,7 +154,7 @@ export default function Prices() {
       {current && (
         <section style={box}>
           <h3 style={{ marginTop: 0 }}>{t("قايمة مبنية على قايمة")}</h3>
-          <p style={{ marginTop: 0, color: '#64748b' }}>{t("الخدمة اللي ليها سعر في القايمة دي بتاخد سعرها، والباقي بيتحسب من القايمة المصدر بالنسبة دي. اكتب رقم موجب للزيادة وسالب للخصم، مثال 20 يعني زيادة 20 في المية")}</p>
+          <p style={{ marginTop: 0, color: '#64748b' }}>{t("النسبة العامة بتتطبق على كل الأقسام. في جدول الأقسام تحت تقدر تكتب نسبة مختلفة لقسم معين مثل أشعة -50، والقسم الفاضي ياخد العامة. الخدمة اللي ليها سعر مكتوب بتاخده زي ما هو. موجب للزيادة وسالب للخصم")}</p>
           <form key={current.id + (current.baseListId ?? '') + current.basePct}
             onSubmit={(e) => { const [, f] = fd(e); const base = String(f.get('baseListId')); act(() => api.put(`/list-base/${current.id}`, { baseListId: base || null, basePct: Number(f.get('basePct') || 0) })); }}
             style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -157,14 +169,14 @@ export default function Prices() {
       )}
 
       <section style={box}>
-        <h3 style={{ marginTop: 0 }}>{t("الأقسام في")} {currentName}: {t("خصم ونسبة خدمة طبية")}</h3>
+        <h3 style={{ marginTop: 0 }}>{t("الأقسام في")} {currentName}: {t("نسبة البناء ونسبة خدمة طبية")}</h3>
         <table style={{ width: '100%', textAlign: 'start' }}>
-          <thead><tr><th>{t("القسم")}</th><th>{t("خصم %")}</th><th>{t("نسبة الخدمة %")}</th><th>{t("الخدمة الطبية (بتظهر سطر لوحدها)")}</th></tr></thead>
+          <thead><tr><th>{t("القسم")}</th>{derived && <th>{t("نسبة البناء %")}</th>}<th>{t("نسبة الخدمة %")}</th><th>{t("الخدمة الطبية (بتظهر سطر لوحدها)")}</th></tr></thead>
           <tbody>
             {categories.map((c) => (
               <tr key={c.name}>
                 <td>{both(c.name, c.nameEn)}</td>
-                <td>{pct(`d-${c.name}`, ruleOf(c.name)?.discountPct, (n) => saveRule(c.name, { discountPct: n }))}</td>
+                {derived && <td>{buildPct(c.name, general)}</td>}
                 <td>{pct(`f-${c.name}`, ruleOf(c.name)?.feePct, (n) => saveRule(c.name, { feePct: n }))}</td>
                 <td>
                   <select value={ruleOf(c.name)?.feeServiceId ?? ''} onChange={(e) => saveRule(c.name, { feeServiceId: e.target.value || null })}>

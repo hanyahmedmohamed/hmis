@@ -11,8 +11,7 @@ export default function Dashboard() {
     ['المرضى والعيادات', [['/patients', 'المرضى'], ['/visits', 'العيادات والطوارئ'], ['/appointments', 'المواعيد'], ['/doctors', 'الأطباء'], ['/wards', 'الأقسام والأسرّة']]],
     ['الخدمات الطبية', [['/pharmacy', 'الصيدلية'], ['/lab', 'المعمل'], ['/radiology', 'الأشعة'], ['/bloodbank', 'بنك الدم'], ['/surgery', 'العمليات']]],
     ['المالية', [['/invoices', 'الفواتير'], ['/insurance', 'التأمين', desk], ['/accounts', 'الحسابات', can('accounts.manage')], ['/payroll', 'المرتبات', can('payroll.manage')], ['/categories', 'الأقسام', can('prices.manage')], ['/catalog', 'دليل الخدمات', can('prices.manage')], ['/prices', 'قوائم الأسعار', can('prices.manage')], ['/companies', 'الشركات', can('prices.manage')]]],
-    ['المخازن والمشتريات', [['/inventory', 'المخازن', can('inventory.manage')], ['/purchases', 'أوامر الشراء', any('inventory.manage', 'purchase.approve')]]],
-    ['الموظفين', [['/employees', 'الموظفين والورديات', any('employees.manage', 'schedule.manage')], ['/attendance', 'الحضور والانصراف', any('attendance.view', 'attendance.record', 'attendance.edit', 'overtime.approve')]]],
+  ['المخازن والمشتريات', [['/stock', 'المخازن والمشتريات (الجديد)'], ['/inventory', 'المخازن (القديم)', can('inventory.manage')], ['/purchases', 'أوامر الشراء (القديم)', any('inventory.manage', 'purchase.approve')]]],    ['الموظفين', [['/employees', 'الموظفين والورديات', any('employees.manage', 'schedule.manage')], ['/attendance', 'الحضور والانصراف', any('attendance.view', 'attendance.record', 'attendance.edit', 'overtime.approve')]]],
     ['الإدارة', [['/reports', 'التقارير', admin], ['/permissions', 'الصلاحيات', admin], ['/audit', 'سجل العمليات', admin]]],
   ];
 

@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { DoctorsService } from '../doctors/doctors.service';
+import { StockService } from '../inventory/stock.service';
 import { PatientsService } from '../patients/patients.service';
 import { AddBatchDto } from './dto/add-batch.dto';
 import { CreateDrugDto } from './dto/create-drug.dto';
@@ -31,6 +32,7 @@ export class PharmacyService {
     private patientsService: PatientsService,
     private doctorsService: DoctorsService,
     private dataSource: DataSource,
+    private stock: StockService,
   ) {}
 
   // ---------- الأدوية والمخزون ----------
@@ -38,32 +40,47 @@ export class PharmacyService {
   async createDrug(dto: CreateDrugDto) {
     const exists = await this.drugs.findOne({ where: { name: dto.name } });
     if (exists) throw new ConflictException('الدواء موجود بالفعل');
-    return this.drugs.save(
+    const drug = await this.drugs.save(
       this.drugs.create({
         name: dto.name,
         unit: dto.unit ?? 'علبة',
         reorderLevel: dto.reorderLevel ?? 10,
       }),
     );
+    // كل دواء جديد يبقى صنف في نظام المخازن
+    await this.dataSource.query(
+      `INSERT INTO "inv_items" ("name", "unit", "minQty", "drugId")
+       VALUES (CASE WHEN EXISTS (SELECT 1 FROM "inv_items" WHERE "name" = $1) THEN $1 || ' (دواء)' ELSE $1 END, $2, $3, $4)`,
+      [drug.name, drug.unit, drug.reorderLevel, drug.id],
+    );
+    return drug;
   }
 
-  async addBatch(dto: AddBatchDto) {
+  async addBatch(dto: AddBatchDto, by: string) {
     const drug = await this.drugs.findOne({ where: { id: dto.drugId } });
     if (!drug) throw new NotFoundException('الدواء غير موجود');
     if (dto.expiryDate.slice(0, 10) <= today()) {
       throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
     }
-    return this.batches.save(
-      this.batches.create({
-        drug,
+    return this.dataSource.transaction(async (m) => {
+      const [item] = await m.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [drug.id]);
+      const [store] = await m.query(`SELECT "id" FROM "stores" WHERE "kind" = 'pharmacy' AND "isActive" LIMIT 1`);
+      if (!item || !store) throw new BadRequestException('الدواء أو مخزن الصيدلية مش متسجل في نظام المخازن');
+      await this.stock.move(m, {
+        storeId: store.id,
+        itemId: item.id,
+        qty: dto.quantity,
+        type: 'receipt',
         batchNumber: dto.batchNumber,
-        quantity: dto.quantity,
         expiryDate: dto.expiryDate.slice(0, 10),
-      }),
-    );
+        note: 'استلام من شاشة الصيدلية',
+        byUser: by,
+      });
+      return { ok: true };
+    });
   }
 
-  // المخزون الصالح فقط (غير المنتهي) لكل دواء
+  // المخزون الصالح فقط (غير المنتهي) لكل دواء، من أرصدة مخزن الصيدلية
   async findStock() {
     const rows: {
       id: string;
@@ -74,12 +91,12 @@ export class PharmacyService {
       nearestExpiry: string | null;
     }[] = await this.dataSource.query(
       `SELECT d.id, d.name, d.unit, d."reorderLevel",
-              COALESCE(SUM(b.quantity) FILTER (WHERE b."expiryDate" > CURRENT_DATE), 0) AS stock,
-              MIN(b."expiryDate") FILTER (WHERE b."expiryDate" > CURRENT_DATE AND b.quantity > 0) AS "nearestExpiry"
+              COALESCE(SUM(b.qty) FILTER (WHERE b."expiryDate" > CURRENT_DATE), 0) AS stock,
+              MIN(b."expiryDate") FILTER (WHERE b."expiryDate" > CURRENT_DATE AND b.qty > 0) AS "nearestExpiry"
        FROM drugs d
-       LEFT JOIN drug_batches b ON b."drugId" = d.id
-       GROUP BY d.id
-       ORDER BY d.name`,
+       LEFT JOIN inv_items i ON i."drugId" = d.id
+       LEFT JOIN stock_balances b ON b."itemId" = i.id AND b."storeId" = (SELECT id FROM stores WHERE kind = 'pharmacy' AND "isActive" LIMIT 1)
+       GROUP BY d.id ORDER BY d.name`,
     );
     return rows.map((r) => ({ ...r, stock: Number(r.stock) }));
   }
@@ -95,10 +112,11 @@ export class PharmacyService {
       expiryDate: string;
       expired: boolean;
     }[] = await this.dataSource.query(
-      `SELECT d.name AS drug, b."batchNumber", b.quantity, b."expiryDate",
+      `SELECT d.name AS drug, b."batchNumber", b.qty AS quantity, b."expiryDate",
               (b."expiryDate" <= CURRENT_DATE) AS expired
-       FROM drug_batches b JOIN drugs d ON d.id = b."drugId"
-       WHERE b.quantity > 0 AND b."expiryDate" <= CURRENT_DATE + INTERVAL '90 days'
+       FROM stock_balances b JOIN inv_items i ON i.id = b."itemId" JOIN drugs d ON d.id = i."drugId"
+       WHERE b."storeId" = (SELECT id FROM stores WHERE kind = 'pharmacy' AND "isActive" LIMIT 1)
+         AND b.qty > 0 AND b."expiryDate" <= CURRENT_DATE + INTERVAL '90 days'
        ORDER BY b."expiryDate"`,
     );
     return { lowStock: low, expiring: batches };
@@ -136,8 +154,8 @@ export class PharmacyService {
     });
   }
 
-  // الصرف: FEFO (الأقرب صلاحية الأول)، كله أو ولا حاجة
-  async dispense(id: string) {
+  // الصرف: FEFO من مخزن الصيدلية، كله أو ولا حاجة
+  async dispense(id: string, by: string) {
     return this.dataSource.transaction(async (manager) => {
       const rx = await manager
         .getRepository(Prescription)
@@ -151,35 +169,22 @@ export class PharmacyService {
       }
 
       const full = await manager.findOneOrFail(Prescription, { where: { id } });
+      const [store] = await manager.query(`SELECT "id" FROM "stores" WHERE "kind" = 'pharmacy' AND "isActive" LIMIT 1`);
+      if (!store) throw new BadRequestException('مفيش مخزن صيدلية');
 
       for (const item of full.items) {
-        let needed = item.quantity;
-
-        // الدفعات الصالحة فقط، مقفولة، مرتبة بالأقرب صلاحية
-        const available = await manager
-          .getRepository(DrugBatch)
-          .createQueryBuilder('b')
-          .setLock('pessimistic_write')
-          .where('b.drugId = :d', { d: item.drug.id })
-          .andWhere('b.quantity > 0')
-          .andWhere('b.expiryDate > CURRENT_DATE')
-          .orderBy('b.expiryDate', 'ASC')
-          .getMany();
-
-        for (const batch of available) {
-          if (needed === 0) break;
-          const take = Math.min(batch.quantity, needed);
-          batch.quantity -= take;
-          needed -= take;
-          await manager.save(batch);
-        }
-
-        if (needed > 0) {
-          // الـ throw بيلغي الـ transaction كلها
-          throw new BadRequestException(
-            `المخزون الصالح من ${item.drug.name} مش كفاية (ناقص ${needed})`,
-          );
-        }
+        const [it] = await manager.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [item.drug.id]);
+        if (!it) throw new BadRequestException(`${item.drug.name} مش متسجل في نظام المخازن`);
+        await this.stock.issueFefo(manager, {
+          storeId: store.id,
+          itemId: it.id,
+          qty: item.quantity,
+          type: 'issue',
+          refType: 'prescription',
+          refId: id,
+          note: full.patient.fullName,
+          byUser: by,
+        });
       }
 
       await manager.update(Prescription, id, {

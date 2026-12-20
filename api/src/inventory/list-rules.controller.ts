@@ -9,7 +9,7 @@ import { Permission } from '../users/permission.enum';
 
 export class RuleDto {
   @IsString() category: string;
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) discountPct: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(-99.99) @Max(1000) basePct?: number | null;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) feePct: number;
   @IsOptional() @IsUUID() feeServiceId?: string | null;
 }
@@ -29,16 +29,16 @@ export class ListRulesController {
   @Get(':listId')
   @RequirePermissions(Permission.PricesManage)
   rules(@Param('listId', ParseUUIDPipe) listId: string) {
-    return this.db.query('SELECT "category", "discountPct", "feePct", "feeServiceId" FROM "list_category_rules" WHERE "listId" = $1', [listId]);
+    return this.db.query('SELECT "category", "basePct", "feePct", "feeServiceId" FROM "list_category_rules" WHERE "listId" = $1', [listId]);
   }
 
   @Put(':listId')
   @RequirePermissions(Permission.PricesManage)
   async setRule(@Param('listId', ParseUUIDPipe) listId: string, @Body() d: RuleDto) {
     await this.db.query(
-      `INSERT INTO "list_category_rules" ("listId", "category", "discountPct", "feePct", "feeServiceId") VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT ("listId", "category") DO UPDATE SET "discountPct" = $3, "feePct" = $4, "feeServiceId" = $5`,
-      [listId, d.category, d.discountPct, d.feePct, d.feeServiceId ?? null],
+      `INSERT INTO "list_category_rules" ("listId", "category", "basePct", "feePct", "feeServiceId") VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT ("listId", "category") DO UPDATE SET "basePct" = $3, "feePct" = $4, "feeServiceId" = $5`,
+      [listId, d.category, d.basePct ?? null, d.feePct, d.feeServiceId ?? null],
     );
     return { ok: true };
   }
