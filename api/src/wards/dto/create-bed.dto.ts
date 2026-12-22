@@ -1,14 +1,10 @@
-import { IsEnum, IsString, IsUUID, MinLength } from 'class-validator';
-import { BedType } from '../ward.entity';
+import { IsString, IsUUID, MinLength } from 'class-validator';
 
 export class CreateBedDto {
   @IsUUID()
-  wardId: string;
+  roomId: string;
 
   @IsString()
   @MinLength(1)
   number: string;
-
-  @IsEnum(BedType)
-  type: BedType;
 }

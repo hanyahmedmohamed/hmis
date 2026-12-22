@@ -68,7 +68,7 @@ export class LabService {
 
   findOrders(status?: string) {
     return this.orders.find({
-      where: status ? { status: status as LabOrderStatus } : {},
+      where: { released: true, ...(status ? { status: status as LabOrderStatus } : {}) },
       order: { createdAt: 'DESC' },
       take: 100,
     });

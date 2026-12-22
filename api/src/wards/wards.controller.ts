@@ -13,8 +13,6 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
 import { AdmitDto } from './dto/admit.dto';
-import { CreateBedDto } from './dto/create-bed.dto';
-import { CreateWardDto } from './dto/create-ward.dto';
 import { TransferDto } from './dto/transfer.dto';
 import { WardsService } from './wards.service';
 
@@ -23,38 +21,17 @@ import { WardsService } from './wards.service';
 export class WardsController {
   constructor(private service: WardsService) {}
 
-  // ---- العنابر والأسرّة ----
-  @Post('wards')
-  @Roles(Role.Admin)
-  createWard(@Body() dto: CreateWardDto) {
-    return this.service.createWard(dto);
-  }
-
-  @Get('wards')
-  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
-  findWards() {
-    return this.service.findWards();
-  }
-
-  @Post('beds')
-  @Roles(Role.Admin)
-  createBed(@Body() dto: CreateBedDto) {
-    return this.service.createBed(dto);
-  }
-
-  @Get('beds')
-  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
-  findBeds() {
-    return this.service.findBeds();
-  }
-
-  @Get('bed-rates')
-  @Roles(Role.Admin, Role.Receptionist)
-  findRates() {
-    return this.service.findRates();
-  }
-
   // ---- الدخول والتحويل والخروج ----
+  @Get('stay/quote')
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  quote(
+    @Query('bedId', ParseUUIDPipe) bedId: string,
+    @Query('companyId', new ParseUUIDPipe({ optional: true })) companyId?: string,
+    @Query('listId', new ParseUUIDPipe({ optional: true })) listId?: string,
+  ) {
+    return this.service.quote(bedId, companyId ?? null, listId ?? null);
+  }
+
   @Post('admissions')
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   admit(@Body() dto: AdmitDto) {
@@ -65,6 +42,12 @@ export class WardsController {
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   findAdmissions(@Query('open') open?: string) {
     return this.service.findAdmissions(open === 'true');
+  }
+
+  @Get('admissions/:id/charges')
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  charges(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.charges(id);
   }
 
   @Post('admissions/:id/transfer')

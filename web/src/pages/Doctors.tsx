@@ -34,9 +34,6 @@ export default function Doctors() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [specialization, setSpecialization] = useState('');
-  const [dayOfWeek, setDayOfWeek] = useState(6);
-  const [startTime, setStartTime] = useState('10:00');
-  const [endTime, setEndTime] = useState('14:00');
 
   async function load() {
     try {
@@ -56,14 +53,8 @@ export default function Doctors() {
     setError('');
     setMsg('');
     try {
-      await api.post('/doctors', {
-        fullName,
-        email,
-        password,
-        specialization,
-        schedules: [{ dayOfWeek, startTime, endTime }],
-      });
-      setMsg('تم إضافة الدكتور');
+      await api.post('/doctors', { fullName, email, password, specialization });
+      setMsg('تم إضافة الدكتور. حدد مواعيده من شاشة العيادات.');
       setFullName('');
       setEmail('');
       setPassword('');
@@ -77,7 +68,7 @@ export default function Doctors() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+    <div dir="rtl" style={{ minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
       <header style={{ background: '#2563eb', color: 'white', padding: '14px 24px', display: 'flex', justifyContent: 'space-between' }}>
         <strong>الأطباء</strong>
         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>
@@ -95,16 +86,9 @@ export default function Doctors() {
             <input style={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
             <label>التخصص</label>
             <input style={input} value={specialization} onChange={(e) => setSpecialization(e.target.value)} required />
-            <label>يوم الشغل</label>
-            <select style={input} value={dayOfWeek} onChange={(e) => setDayOfWeek(Number(e.target.value))}>
-              {days.map((d, i) => (
-                <option key={i} value={i}>{d}</option>
-              ))}
-            </select>
-            <label>من</label>
-            <input style={input} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-            <label>إلى</label>
-            <input style={input} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+            <p style={{ fontSize: 13, color: '#64748b' }}>
+              مواعيد الشغل بتتحدد من <Link to="/clinics">شاشة العيادات</Link> بعد إضافة الدكتور.
+            </p>
             {error && <p style={{ color: '#dc2626' }}>{error}</p>}
             {msg && <p style={{ color: '#16a34a' }}>{msg}</p>}
             <button type="submit" style={{ marginTop: 12, width: '100%', padding: 10, background: '#2563eb', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
@@ -131,11 +115,17 @@ export default function Doctors() {
                   <td>{d.specialization}</td>
                   <td>{d.slotMinutes} دقيقة</td>
                   <td>
-                    {d.schedules.map((s) => (
-                      <div key={s.id}>
-                        {days[s.dayOfWeek]}: {s.startTime.slice(0, 5)} - {s.endTime.slice(0, 5)}
-                      </div>
-                    ))}
+                    {d.schedules.length === 0 ? (
+                      <span style={{ color: '#94a3b8' }}>
+                        لسه مفيش مواعيد{isAdmin && <> — <Link to="/clinics">حددها من العيادات</Link></>}
+                      </span>
+                    ) : (
+                      d.schedules.map((s) => (
+                        <div key={s.id}>
+                          {days[s.dayOfWeek]}: {s.startTime.slice(0, 5)} - {s.endTime.slice(0, 5)}
+                        </div>
+                      ))
+                    )}
                   </td>
                 </tr>
               ))}

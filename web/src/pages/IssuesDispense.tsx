@@ -56,9 +56,11 @@ export default function IssuesDispense() {
   const open = reqs.filter((r) => r.storeId === storeId && (r.status === 'pending' || r.status === 'partial'));
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>صرف الطلبات (مخازن وإدارات)</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>صرف الطلبات (مخازن وإدارات)</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       {stores.length ? (

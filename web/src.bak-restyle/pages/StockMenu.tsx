@@ -1,0 +1,74 @@
+import { Link } from 'react-router-dom';
+import { useAuth } from '../AuthContext';
+
+type LinkItem = [to: string, label: string, show?: boolean];
+
+export default function StockMenu() {
+  const { user, can } = useAuth();
+  const admin = user?.role === 'admin';
+
+  const groups: [string, LinkItem[]][] = [
+    [
+      'المخازن والأرصدة',
+      [
+        ['/stores', 'المخازن والأرصدة والتحويلات'],
+        ['/items', 'الأصناف والتصنيفات وإضافة رصيد', admin || can('inventory.manage')],
+        ['/adjustments', 'التسويات والجرد'],
+        ['/stock-reports', 'تقارير المخازن'],
+      ],
+    ],
+    [
+      'المشتريات',
+      [
+        ['/purchase-requests', 'طلبات الشراء والاعتماد'],
+        ['/purchase-orders', 'أوامر التوريد والاستلام واعتماد الحسابات'],
+        ['/returns', 'الارتجاع'],
+        ['/pricing-tiers', 'شرائح تسعير المستلزمات', admin || can('accounts.manage') || can('inventory.manage')],
+        ['/supplier-accounts', 'حسابات الموردين والدفعات', admin || can('accounts.manage')],
+      ],
+    ],
+    [
+      'الصرف بين المخازن والإدارات',
+      [
+        ['/issues', 'طلب صرف (مخزن / إدارة)'],
+        ['/issues-dispense', 'صرف الطلبات (مخازن / إدارات)'],
+      ],
+    ],
+    [
+      'الصرف للمرضى',
+      [
+        ['/orders-out', 'أوردر مريض — الخارجي'],
+        ['/orders-in', 'أوردر مريض — الداخلي'],
+        ['/dispense', 'صرف أوردرات المرضى (صيدلية / مخزن)'],
+      ],
+    ],
+    [
+      'الإدارة',
+      [['/store-permissions', 'صلاحيات المخازن', admin]],
+    ],
+  ];
+
+  return (
+    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
+      <Link to="/">الرئيسية</Link>
+      <h2>المخازن والمشتريات</h2>
+      {groups.map(([title, links]) => {
+        const shown = links.filter((l) => l[2] !== false);
+        return (
+          shown.length > 0 && (
+            <section key={title} style={{ marginBottom: 16 }}>
+              <h3 style={{ marginBottom: 4 }}>{title}</h3>
+              <ul style={{ lineHeight: 2.2, fontSize: 18, margin: 0 }}>
+                {shown.map(([to, label]) => (
+                  <li key={to}>
+                    <Link to={to}>{label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        );
+      })}
+    </div>
+  );
+}

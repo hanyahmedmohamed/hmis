@@ -125,9 +125,15 @@ export default function Prices() {
   const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
 
   return (
-    <div dir={dir()} style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <div><Link to="/">{t("الرئيسية")}</Link> | <Link to="/catalog">{t("دليل الخدمات")}</Link> | <Link to="/companies">{t("الشركات")}</Link></div>
-      <h2 style={{ margin: 0 }}>{t("قوائم الأسعار")}</h2>
+    <div className="page" dir={dir()}>
+      <header className="page-top">
+        <h1>{t("قوائم الأسعار")}</h1>
+        <nav>
+          <Link to="/">{t("الرئيسية")}</Link>
+          <Link to="/catalog">{t("دليل الخدمات")}</Link>
+          <Link to="/companies">{t("الشركات")}</Link>
+        </nav>
+      </header>
       {msg && <p style={{ margin: 0 }}>{msg}</p>}
 
       <section style={box}>

@@ -42,7 +42,7 @@ export class LabOrder {
   @ManyToOne(() => Patient, { eager: true })
   patient: Patient;
 
-  @ManyToOne(() => Doctor, { eager: true })
+  @ManyToOne(() => Doctor, { eager: true, nullable: true })
   doctor: Doctor;
 
   @OneToMany(() => LabOrderItem, (i) => i.order, { cascade: true, eager: true })
@@ -50,6 +50,10 @@ export class LabOrder {
 
   @Column({ type: 'enum', enum: LabOrderStatus, default: LabOrderStatus.Ordered })
   status: LabOrderStatus;
+
+  // false = مستني الدفع، مش بيظهر للمعمل
+  @Column({ type: 'boolean', default: true })
+  released: boolean;
 
   @CreateDateColumn()
   createdAt: Date;

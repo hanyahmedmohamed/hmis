@@ -20,6 +20,7 @@ import Appointments from './pages/Appointments';
 import Invoices from './pages/Invoices';
 import Audit from './pages/Audit';
 import Wards from './pages/Wards';
+import Rooms from './pages/Rooms';
 import Pharmacy from './pages/Pharmacy';
 import Lab from './pages/Lab';
 import Radiology from './pages/Radiology';
@@ -46,6 +47,8 @@ import SupplierAccounts from './pages/SupplierAccounts';
 import PatientOrders from './pages/PatientOrders';
 import PatientDispense from './pages/PatientDispense';
 import IssuesDispense from './pages/IssuesDispense';
+import Clinics from './pages/Clinics';
+import Charges from './pages/Charges';
 
 function Protected({
   children,
@@ -84,6 +87,7 @@ export default function App() {
           <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
           
           <Route path="/wards" element={<Protected><Wards /></Protected>} />
+          <Route path="/rooms" element={<Protected adminOnly><Rooms /></Protected>} />
           <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />
           <Route path="/lab" element={<Protected><Lab /></Protected>} />
           <Route path="/radiology" element={<Protected><Radiology /></Protected>} />
@@ -121,7 +125,9 @@ export default function App() {
 <Route path="/orders-in" element={<Protected><PatientOrders kind="inpatient" /></Protected>} />
 <Route path="/dispense" element={<Protected><PatientDispense /></Protected>} />
 <Route path="/issues-dispense" element={<Protected><IssuesDispense /></Protected>} />
-
+<Route path="/clinics" element={<Protected><Clinics /></Protected>} />
+<Route path="/charges-out" element={<Protected><Charges kind="outpatient" /></Protected>} />
+<Route path="/charges-in" element={<Protected><Charges kind="inpatient" /></Protected>} />
 <Route path="/reports" element={<Protected adminOnly><Reports /></Protected>} />
 <Route path="/audit" element={<Protected adminOnly><Audit /></Protected>} />
 

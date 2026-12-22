@@ -49,9 +49,11 @@ export default function StockMenu() {
   ];
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>المخازن والمشتريات</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>المخازن والمشتريات</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       {groups.map(([title, links]) => {
         const shown = links.filter((l) => l[2] !== false);
         return (

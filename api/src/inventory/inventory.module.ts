@@ -25,6 +25,7 @@ import { StockReportsController } from './stock-reports.controller';
 import { AdjustmentsController } from './adjustments.controller';
 import { SupplierAccountsController } from './supplier-accounts.controller';  
 import { PatientOrdersController } from './patient-orders.controller';
+import { ChargesController } from './charges.controller';
 
 export class ItemDto {
   @IsString() @MinLength(2) name: string;
@@ -103,7 +104,7 @@ export class InventoryController {
 }
 
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController],
 
   providers: [StockService],
   exports: [StockService],

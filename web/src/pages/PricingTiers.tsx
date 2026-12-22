@@ -36,9 +36,11 @@ export default function PricingTiers() {
   const price = hit ? (hit.kind === 'markup' ? cost * (1 + Number(hit.pct) / 100) : (cost * Number(hit.pct)) / 100) : null;
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>شرائح تسعير المستلزمات</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>شرائح تسعير المستلزمات</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
       <p>سعر البيع بيتحسب من تكلفة الصنف في الفاتورة. سيب "إلى" فاضي في آخر شريحة (من غير حد أعلى).</p>
       <table style={{ textAlign: 'right' }}>

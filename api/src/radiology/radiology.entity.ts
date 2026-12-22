@@ -30,7 +30,7 @@ export class RadiologyOrder {
   @ManyToOne(() => Patient, { eager: true })
   patient: Patient;
 
-  @ManyToOne(() => Doctor, { eager: true })
+  @ManyToOne(() => Doctor, { eager: true, nullable: true })
   doctor: Doctor;
 
   @Column({ type: 'enum', enum: Modality })
@@ -49,6 +49,10 @@ export class RadiologyOrder {
     default: RadOrderStatus.Ordered,
   })
   status: RadOrderStatus;
+
+  // false = مستني الدفع، مش بيظهر للأشعة
+  @Column({ type: 'boolean', default: true })
+  released: boolean;
 
   @OneToMany(() => RadiologyImage, (i) => i.order, { eager: true })
   images: RadiologyImage[];

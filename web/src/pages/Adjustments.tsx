@@ -72,9 +72,11 @@ export default function Adjustments() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>التسويات والجرد</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>التسويات والجرد</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
       <button onClick={() => setTab('adj')} style={{ fontWeight: tab === 'adj' ? 'bold' : 'normal' }}>التسويات</button>{' '}
       <button onClick={() => setTab('count')} style={{ fontWeight: tab === 'count' ? 'bold' : 'normal' }}>الجرد</button>

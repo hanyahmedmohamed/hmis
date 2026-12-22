@@ -41,9 +41,11 @@ export default function Accounts() {
   const out = Number(t?.suppliers ?? 0) + Number(t?.expenses ?? 0);
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>الحسابات</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>الحسابات</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
       <p>{msg}</p>
       <p>تحصيل من المرضى: {Number(t?.patients ?? 0).toFixed(2)}</p>

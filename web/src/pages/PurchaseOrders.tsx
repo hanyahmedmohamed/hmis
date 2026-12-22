@@ -78,9 +78,11 @@ export default function PurchaseOrders() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>أوامر التوريد والاستلام</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>أوامر التوريد والاستلام</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       {d.canOrder && (

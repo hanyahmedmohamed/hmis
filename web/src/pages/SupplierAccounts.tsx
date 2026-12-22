@@ -44,9 +44,11 @@ export default function SupplierAccounts() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>حسابات الموردين</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>حسابات الموردين</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
       <table style={{ width: '100%', textAlign: 'right' }}>
         <thead><tr><th>المورد</th><th>إجمالي الفواتير</th><th>المدفوع</th><th>المستحق</th><th></th></tr></thead>

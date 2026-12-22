@@ -45,9 +45,9 @@ export class PatientOrdersController {
          WHERE v."status" = 'waiting' ORDER BY v."createdAt" DESC LIMIT 200`,
       ),
       this.db.query(
-        `SELECT a."id", p."fullName", p."mrn", w."name" AS "ward", b."number" AS "bed"
-         FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" JOIN "beds" b ON b."id" = a."bedId" JOIN "wards" w ON w."id" = b."wardId"
-         WHERE a."dischargedAt" IS NULL ORDER BY w."name", b."number"`,
+        `SELECT a."id", p."fullName", p."mrn", concat_ws(' / ', f."name", r."name") AS "ward", b."number" AS "bed"
+         FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" JOIN "beds" b ON b."id" = a."bedId" LEFT JOIN "rooms" r ON r."id" = b."roomId" LEFT JOIN "floors" f ON f."id" = r."floorId"
+         WHERE a."dischargedAt" IS NULL ORDER BY f."name", r."name", b."number"`,
       ),
     ]);
     const mine: { storeId: string }[] = admin
@@ -63,14 +63,14 @@ export class PatientOrdersController {
    @Get()
   list(@Query('kind') kind?: string, @Query('open') open?: string) {
     return this.db.query(
-      `SELECT o.*, p."fullName", p."mrn", v."complaint", w."name" AS "ward", b."number" AS "bed",
+      `SELECT o.*, p."fullName", p."mrn", v."complaint", concat_ws(' / ', f."name", r."name") AS "ward", b."number" AS "bed",
         (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'qty', l."qty", 'dispensedQty', l."dispensedQty", 'instructions', l."instructions") ORDER BY i."name")
            FROM "patient_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id") AS "lines"
        FROM "patient_orders" o
        JOIN "patients" p ON p."id" = o."patientId"
        LEFT JOIN "visits" v ON v."id" = o."visitId"
        LEFT JOIN "admissions" a ON a."id" = o."admissionId"
-       LEFT JOIN "beds" b ON b."id" = a."bedId" LEFT JOIN "wards" w ON w."id" = b."wardId"
+       LEFT JOIN "beds" b ON b."id" = a."bedId" LEFT JOIN "rooms" r ON r."id" = b."roomId" LEFT JOIN "floors" f ON f."id" = r."floorId"
        WHERE ($1::text IS NULL OR o."kind" = $1)
          AND (NOT $2::boolean OR o."status" IN ('pending', 'partial'))
        ORDER BY (o."status" IN ('pending', 'partial')) DESC, o."createdAt" DESC LIMIT 100`,

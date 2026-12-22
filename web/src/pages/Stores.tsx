@@ -92,9 +92,11 @@ export default function Stores() {
   const myIds = new Set(stores.map((s) => s.id));
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>المخازن والتحويلات</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>المخازن والتحويلات</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       <h3>إضافة مخزن (للأدمن)</h3>

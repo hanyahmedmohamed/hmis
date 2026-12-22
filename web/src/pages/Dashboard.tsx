@@ -18,6 +18,7 @@ export default function Dashboard() {
         ['/appointments', 'المواعيد'],
         ['/doctors', 'الأطباء'],
         ['/wards', 'الأقسام والأسرّة'],
+        ['/clinics', 'العيادات وجداول الأطباء'],
       ],
     ],
     [
@@ -34,6 +35,8 @@ export default function Dashboard() {
       'طلبات وصرف المرضى',
       [
         ['/orders-out', 'طلبات العيادات الخارجية'],
+        ['/charges-out', 'حساب مريض — الخارجي'],
+        ['/charges-in', 'حساب مريض — الداخلي'],
         ['/orders-in', 'طلبات المقيمين'],
         ['/dispense', 'صرف للمرضى'],
         ['/issues-dispense', 'صرف أذونات المخازن'],
@@ -81,7 +84,7 @@ export default function Dashboard() {
   ];
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+    <div dir="rtl" style={{ minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
       <header style={{ background: '#2563eb', color: 'white', padding: '14px 24px', display: 'flex', justifyContent: 'space-between' }}>
         <strong>نظام إدارة المستشفى - {user?.fullName}</strong>
         <button onClick={logout}>تسجيل خروج</button>

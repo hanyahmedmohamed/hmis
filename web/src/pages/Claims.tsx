@@ -27,9 +27,11 @@ export default function Claims() {
   });
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/insurance">التأمين</Link>
-      <h2>مطالبات التأمين</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>مطالبات التأمين</h1>
+        <Link to="/insurance">التأمين</Link>
+      </header>
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}
       {Object.entries(due).map(([name, total]) => <p key={name}><strong>{name}: {total.toFixed(2)} لسه ما اتحصّلش</strong></p>)}
       <table style={{ width: '100%', textAlign: 'right' }}>

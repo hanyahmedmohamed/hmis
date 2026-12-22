@@ -1,111 +1,227 @@
+/* HMIS — الستايل العام للتطبيق (بديل قالب Vite القديم).
+   - شاشة بشريط علوي أزرق + خلفية رمادية فاتحة + كروت بيضا
+   - بيظبط العناصر الخام (input / select / button / table / details) فمعظم الشاشات بتتحسّن لوحدها
+   - الكلاسات .page و .page-top للشاشات اللي اتحوّلت للشكل الجديد */
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  --bg: #f1f5f9;
+  --surface: #fff;
+  --ink: #0f172a;
+  --soft: #475569;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --line-2: #cbd5e1;
+  --row: #eef2f7;
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --tint: #eff6ff;
+  --danger: #b91c1c;
+  --gutter: max(24px, calc((100vw - 1352px) / 2));
+  color-scheme: light;
+}
+@media (max-width: 640px) {
+  :root { --gutter: 14px; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
+html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 'Segoe UI', Tahoma, system-ui, 'Noto Sans Arabic', sans-serif;
+  letter-spacing: 0; /* أي letter-spacing موجب بيفصل الحروف العربية عن بعض */
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+#root { min-height: 100svh; }
+
+/* ---------- نصوص ---------- */
+h1, h2, h3, h4 { font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--ink); }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 20px; margin: 0 0 8px; }
+h3 { font-size: 16px; margin: 18px 0 8px; }
+h4 { font-size: 15px; margin: 0 0 8px; }
+p { margin: 0; }
+p:empty { display: none; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
+main { max-width: 1400px; margin-inline: auto; box-sizing: border-box; }
+
+/* ---------- الحقول ---------- */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+select,
+textarea {
+  box-sizing: border-box;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: 0;
+}
+textarea { padding: 8px 10px; resize: vertical; }
+input::placeholder, textarea::placeholder { color: #94a3b8; }
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+  border-color: var(--primary);
+}
+input:disabled, select:disabled, textarea:disabled { background: var(--bg); color: #94a3b8; }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--primary); width: 16px; height: 16px; vertical-align: middle; }
+
+/* ---------- الأزرار ---------- */
+button {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+button:hover { background: var(--bg); }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+/* زرار الحفظ جوه الفورم = الإجراء الأساسي */
+form button:not([type='button']):not([type='reset']) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+form button:not([type='button']):not([type='reset']):hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+
+/* ---------- الشريط العلوي (الشاشات القديمة اللي عندها <header> بستايل inline) ---------- */
+header { align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+header strong { font-size: 17px; font-weight: 600; }
+header a { color: #fff; padding: 4px 12px; border-radius: 6px; }
+header a:hover { background: rgba(255, 255, 255, 0.16); text-decoration: none; }
+header a:focus-visible { outline-color: #fff; }
+header button { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.4); color: #fff; }
+header button:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* ---------- الجداول ---------- */
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th {
+  text-align: start;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+  background: #f8fafc;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+td { padding: 9px 12px; border-bottom: 1px solid var(--row); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: #f8fafc; }
+
+details { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: 10px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+
+/* ---------- شكل الشاشة الجديد (.page) ---------- */
+.page { min-height: 100vh; padding: 0 var(--gutter) 48px; }
+.page > * + * { margin-top: 14px; }
+
+.page > .page-top {
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 14px var(--gutter);
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.page > .page-top + * { margin-top: 20px !important; }
+.page-top h1 { color: #fff; font-size: 18px; }
+.page-top nav { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.page > h3 { margin-top: 26px; margin-bottom: 0; }
+.page > h3 + * { margin-top: 8px; }
+
+/* الفورم اللي حقوله جنب بعض بيتحوّل لكارت بحقول بتلف على أكتر من سطر */
+.page > form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.page > form > div,
+.page > form > h3,
+.page > form > h4,
+.page > form > p,
+.page > form > table { flex: 1 1 100%; margin: 0; }
+
+.page > table { border: 1px solid var(--line); }
+.page > p:not(:empty)[style*='rgb(37, 99, 235)'],
+.page > p:not(:empty)[style*='#2563eb'] {
+  background: var(--tint);
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 9px 14px;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
+/* حقول الفورم بتتقسم بالتساوي على السطر بدل ما كل واحد بعرض مختلف */
+.page > form > input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.page > form > select { flex: 1 1 150px; min-width: 120px; }
+/* سطور جوه الفورم (صنف + كمية + دفعة...) */
+.page > form > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.page > form > div > input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.page > form > div > select { flex: 1 1 130px; min-width: 100px; }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
+/* قوايم الروابط (زي قايمة المخازن) بتبقى كروت زي الشاشة الرئيسية */
+.page section > ul {
+  list-style: none;
   margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  line-height: 1.55 !important;
+  font-size: 15px !important;
 }
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+.page section > ul > li > a {
+  display: block;
+  background: #fff;
+  padding: 18px 16px;
+  border-radius: 12px;
+  font-weight: 600;
+  text-align: center;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  box-sizing: border-box;
 }
+.page section > ul > li > a:hover { text-decoration: none; box-shadow: 0 0 0 2px var(--primary) inset; }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+/* عناوين الحقول */
+label { font-size: 14px; color: var(--soft); }
+label + input:not([type='checkbox']):not([type='radio']), label + select, label + textarea { margin: 4px 0 10px; }
+
+/* كروت الشاشة الرئيسية: النص في النص مهما كان طوله */
+main > section > div > a { display: flex; align-items: center; justify-content: center; min-height: 64px; box-sizing: border-box; }
+
+/* رسالة الخطأ الحمرا في أول الشاشة */
+.page > p:not(:empty)[style*='rgb(220, 38, 38)'],
+.page > p:not(:empty)[style*='#dc2626'] {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b !important;
+  border-radius: 8px;
+  padding: 9px 14px;
 }

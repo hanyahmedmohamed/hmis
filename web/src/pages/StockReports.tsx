@@ -55,9 +55,11 @@ export default function StockReports() {
   const total = tab === 'balances' ? rows.reduce((s, r) => s + Number(r.value ?? 0), 0) : tab === 'consumption' ? rows.reduce((s, r) => s + Number(r.value ?? 0), 0) : null;
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>تقارير المخازن</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>تقارير المخازن</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       <div style={{ marginBottom: 8 }}>

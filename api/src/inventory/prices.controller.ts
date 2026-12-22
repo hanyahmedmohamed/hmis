@@ -273,7 +273,7 @@ export class PricesController {
    3) الخصم: خصم القسم للشركة لو مكتوب، وإلا الخصم العام للشركة
    4) نسبة الخدمة الطبية: نسبة القسم عند الشركة لو مكتوبة، وإلا نسبة قسم القايمة؛ تتحسب على مجموع القسم بعد الخصم
   */
-  async quoteBasket(items: { serviceId: string; qty: number }[], companyId?: string) {
+  async quoteBasket(items: { serviceId: string; qty: number }[], companyId?: string, cashListId?: string) {
     const ids = [...new Set(items.map((i) => i.serviceId))];
 
     let listId: string;
@@ -283,6 +283,8 @@ export class PricesController {
       if (!c) throw new BadRequestException('الشركة مش موجودة');
       listId = c.listId;
       generalDiscount = Number(c.discountPct ?? 0);
+    } else if (cashListId) {
+      listId = cashListId;
     } else {
       const [d] = await this.db.query('SELECT "id" FROM "price_lists" WHERE "isDefault"');
       if (!d) throw new BadRequestException('مفيش قايمة أساسية');

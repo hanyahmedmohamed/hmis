@@ -34,8 +34,7 @@ export default function Login() {
         alignItems: 'center',
         justifyContent: 'center',
         background: '#f1f5f9',
-        fontFamily: 'sans-serif',
-      }}
+        }}
     >
       <form
         onSubmit={handleSubmit}

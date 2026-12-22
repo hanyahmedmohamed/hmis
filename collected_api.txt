@@ -1,0 +1,543 @@
+﻿
+===== C:\dev\hmis\api\src\appointments\dto\create-appointment.dto.ts =====
+
+import { IsDateString, IsOptional, IsString, IsUUID } from 'class-validator';
+
+export class CreateAppointmentDto {
+  @IsUUID()
+  patientId: string;
+
+  @IsUUID()
+  doctorId: string;
+
+  // مثال: 2026-12-19T10:00:00.000Z
+  @IsDateString()
+  startsAt: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+===== C:\dev\hmis\api\src\appointments\appointment.entity.ts =====
+
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { Doctor } from '../doctors/doctor.entity';
+import { Patient } from '../patients/patient.entity';
+
+export enum AppointmentStatus {
+  Booked = 'booked',
+  Completed = 'completed',
+  Cancelled = 'cancelled',
+}
+
+@Entity('appointments')
+@Index(['doctor', 'startsAt'])
+export class Appointment {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @ManyToOne(() => Patient, { eager: true })
+  patient: Patient;
+
+  @ManyToOne(() => Doctor, { eager: true })
+  doctor: Doctor;
+
+  @Column({ type: 'timestamptz' })
+  startsAt: Date;
+
+  @Column({ type: 'timestamptz' })
+  endsAt: Date;
+
+  @Column({
+    type: 'enum',
+    enum: AppointmentStatus,
+    default: AppointmentStatus.Booked,
+  })
+  status: AppointmentStatus;
+
+  @Column({ type: 'varchar', nullable: true })
+  notes: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}
+
+===== C:\dev\hmis\api\src\appointments\appointments.controller.ts =====
+
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Role } from '../users/role.enum';
+import { AppointmentsService } from './appointments.service';
+import { CreateAppointmentDto } from './dto/create-appointment.dto';
+
+@Controller('appointments')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+export class AppointmentsController {
+  constructor(private appointmentsService: AppointmentsService) {}
+
+  @Post()
+  @Roles(Role.Admin, Role.Receptionist)
+  create(@Body() dto: CreateAppointmentDto) {
+    return this.appointmentsService.create(dto);
+  }
+
+  @Get()
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  findAll(
+    @Query('doctorId') doctorId?: string,
+    @Query('patientId') patientId?: string,
+  ) {
+    return this.appointmentsService.findAll({ doctorId, patientId });
+  }
+
+  @Patch(':id/cancel')
+  @Roles(Role.Admin, Role.Receptionist)
+  cancel(@Param('id', ParseUUIDPipe) id: string) {
+    return this.appointmentsService.cancel(id);
+  }
+}
+
+===== C:\dev\hmis\api\src\appointments\appointments.module.ts =====
+
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DoctorsModule } from '../doctors/doctors.module';
+import { PatientsModule } from '../patients/patients.module';
+import { Appointment } from './appointment.entity';
+import { AppointmentsController } from './appointments.controller';
+import { AppointmentsService } from './appointments.service';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([Appointment]), DoctorsModule, PatientsModule],
+  controllers: [AppointmentsController],
+  providers: [AppointmentsService],
+})
+export class AppointmentsModule {}
+
+===== C:\dev\hmis\api\src\appointments\appointments.service.ts =====
+
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { DoctorsService } from '../doctors/doctors.service';
+import { PatientsService } from '../patients/patients.service';
+import { Appointment, AppointmentStatus } from './appointment.entity';
+import { CreateAppointmentDto } from './dto/create-appointment.dto';
+
+// بنحسب اليوم والساعة بتوقيت مصر
+const TZ = 'Africa/Cairo';
+
+function cairoParts(date: Date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const dayMap: Record<string, number> = {
+    Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  };
+  const hh = Number(get('hour'));
+  const mm = Number(get('minute'));
+  return { dayOfWeek: dayMap[get('weekday')], minutes: hh * 60 + mm };
+}
+
+function toMinutes(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+}
+
+@Injectable()
+export class AppointmentsService {
+  constructor(
+    @InjectRepository(Appointment) private repo: Repository<Appointment>,
+    private doctorsService: DoctorsService,
+    private patientsService: PatientsService,
+    private dataSource: DataSource,
+  ) {}
+
+  async create(dto: CreateAppointmentDto) {
+    const patient = await this.patientsService.findOne(dto.patientId);
+    if (!patient) throw new NotFoundException('المريض غير موجود');
+
+    const doctor = await this.doctorsService.findOne(dto.doctorId);
+
+    const startsAt = new Date(dto.startsAt);
+    if (startsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('لازم الموعد يكون في المستقبل');
+    }
+    const endsAt = new Date(startsAt.getTime() + doctor.slotMinutes * 60_000);
+
+    // 1) الموعد جوه جدول الدكتور؟
+    const start = cairoParts(startsAt);
+    const end = cairoParts(endsAt);
+    const slot = doctor.schedules.find(
+      (s) =>
+        s.dayOfWeek === start.dayOfWeek &&
+        start.minutes >= toMinutes(s.startTime) &&
+        end.minutes <= toMinutes(s.endTime) &&
+        end.dayOfWeek === start.dayOfWeek,
+    );
+    if (!slot) {
+      throw new BadRequestException('الموعد خارج جدول شغل الدكتور');
+    }
+
+    // 2) الموعد على بداية فترة كشف؟
+    const offset = start.minutes - toMinutes(slot.startTime);
+    if (offset % doctor.slotMinutes !== 0) {
+      throw new BadRequestException(
+        `الموعد لازم يبدأ على مضاعفات ${doctor.slotMinutes} دقيقة من بداية الشغل`,
+      );
+    }
+
+    // 3) منع التعارض (جوه transaction مع قفل على الدكتور)
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        doctor.id,
+      ]);
+
+      const clash = await manager
+        .getRepository(Appointment)
+        .createQueryBuilder('a')
+        .where('a.doctorId = :doctorId', { doctorId: doctor.id })
+        .andWhere('a.status = :status', { status: AppointmentStatus.Booked })
+        .andWhere('a.startsAt < :endsAt AND a.endsAt > :startsAt', {
+          startsAt,
+          endsAt,
+        })
+        .getCount();
+      if (clash > 0) {
+        throw new ConflictException('الدكتور عنده موعد في نفس الوقت');
+      }
+
+      const appointment = manager.create(Appointment, {
+        patient,
+        doctor,
+        startsAt,
+        endsAt,
+        notes: dto.notes ?? null,
+      });
+      return manager.save(appointment);
+    });
+  }
+
+  findAll(filters: { doctorId?: string; patientId?: string }) {
+    const qb = this.repo
+      .createQueryBuilder('a')
+      .leftJoinAndSelect('a.patient', 'patient')
+      .leftJoinAndSelect('a.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .orderBy('a.startsAt', 'ASC')
+      .take(100);
+    if (filters.doctorId) {
+      qb.andWhere('doctor.id = :d', { d: filters.doctorId });
+    }
+    if (filters.patientId) {
+      qb.andWhere('patient.id = :p', { p: filters.patientId });
+    }
+    return qb.getMany();
+  }
+
+  async cancel(id: string) {
+    const appt = await this.repo.findOne({ where: { id } });
+    if (!appt) throw new NotFoundException('الموعد غير موجود');
+    if (appt.status !== AppointmentStatus.Booked) {
+      throw new BadRequestException('الموعد مش محجوز، مينفعش يتلغي');
+    }
+    appt.status = AppointmentStatus.Cancelled;
+    return this.repo.save(appt);
+  }
+}
+
+===== C:\dev\hmis\api\src\doctors\clinics.controller.ts =====
+
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min, MinLength } from 'class-validator';
+import { DataSource } from 'typeorm';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Role } from '../users/role.enum';
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export class ClinicDto {
+  @IsString() @MinLength(2) name: string;
+}
+export class ClinicPatchDto {
+  @IsOptional() @IsString() @MinLength(2) name?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+}
+export class ClinicScheduleDto {
+  @IsUUID() doctorId: string;
+  @IsInt() @Min(0) @Max(6) dayOfWeek: number;
+  @Matches(HHMM, { message: 'الوقت لازم يكون بصيغة HH:MM' }) startTime: string;
+  @Matches(HHMM, { message: 'الوقت لازم يكون بصيغة HH:MM' }) endTime: string;
+}
+
+@Controller('clinics')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+export class ClinicsController {
+  constructor(private db: DataSource) {}
+
+  @Get()
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  list() {
+    return this.db.query(
+      `SELECT c."id", c."name", c."isActive",
+         COALESCE(json_agg(json_build_object(
+           'id', s."id", 'doctorId', d."id", 'doctor', u."fullName", 'specialization', d."specialization",
+           'dayOfWeek', s."dayOfWeek", 'startTime', to_char(s."startTime", 'HH24:MI'), 'endTime', to_char(s."endTime", 'HH24:MI')
+         ) ORDER BY s."dayOfWeek", s."startTime") FILTER (WHERE s."id" IS NOT NULL), '[]') AS "schedules"
+       FROM "clinics" c
+       LEFT JOIN "doctor_schedules" s ON s."clinicId" = c."id"
+       LEFT JOIN "doctors" d ON d."id" = s."doctorId"
+       LEFT JOIN "users" u ON u."id" = d."userId"
+       GROUP BY c."id" ORDER BY c."isActive" DESC, c."name"`,
+    );
+  }
+
+  @Post()
+  @Roles(Role.Admin)
+  async create(@Body() d: ClinicDto) {
+    const rows = await this.db.query('INSERT INTO "clinics" ("name") VALUES ($1) ON CONFLICT DO NOTHING RETURNING "id"', [d.name.trim()]);
+    if (!rows.length) throw new BadRequestException('العيادة موجودة قبل كده');
+    return rows[0];
+  }
+
+  @Patch(':id')
+  @Roles(Role.Admin)
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() d: ClinicPatchDto) {
+    const [clinic] = await this.db.query('SELECT "id" FROM "clinics" WHERE "id" = $1', [id]);
+    if (!clinic) throw new NotFoundException('العيادة غير موجودة');
+    const name = d.name?.trim() ?? null;
+    if (name) {
+      const dup = await this.db.query('SELECT 1 FROM "clinics" WHERE lower("name") = lower($1) AND "id" <> $2', [name, id]);
+      if (dup.length) throw new BadRequestException('فيه عيادة بنفس الاسم');
+    }
+    await this.db.query('UPDATE "clinics" SET "name" = COALESCE($2, "name"), "isActive" = COALESCE($3, "isActive") WHERE "id" = $1', [id, name, d.isActive ?? null]);
+    return { ok: true };
+  }
+
+  @Post(':id/schedules')
+  @Roles(Role.Admin)
+  async addSchedule(@Param('id', ParseUUIDPipe) id: string, @Body() d: ClinicScheduleDto) {
+    if (d.endTime <= d.startTime) throw new BadRequestException('وقت النهاية لازم يكون بعد البداية');
+    return this.db.transaction(async (m) => {
+      const [clinic] = await m.query('SELECT "isActive" FROM "clinics" WHERE "id" = $1', [id]);
+      if (!clinic) throw new NotFoundException('العيادة غير موجودة');
+      if (!clinic.isActive) throw new BadRequestException('العيادة موقوفة');
+      const [doc] = await m.query('SELECT "id" FROM "doctors" WHERE "id" = $1', [d.doctorId]);
+      if (!doc) throw new BadRequestException('الدكتور غير موجود');
+
+      await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['sched:' + d.doctorId]);
+
+      const [orphan] = await m.query(
+        'SELECT "id" FROM "doctor_schedules" WHERE "doctorId" = $1 AND "dayOfWeek" = $2 AND "startTime" = $3::time AND "endTime" = $4::time AND "clinicId" IS NULL LIMIT 1',
+        [d.doctorId, d.dayOfWeek, d.startTime, d.endTime],
+      );
+      if (orphan) {
+        await m.query('UPDATE "doctor_schedules" SET "clinicId" = $2 WHERE "id" = $1', [orphan.id, id]);
+        return { id: orphan.id };
+      }
+
+      const clash = await m.query(
+        'SELECT 1 FROM "doctor_schedules" WHERE "doctorId" = $1 AND "dayOfWeek" = $2 AND "startTime" < $4::time AND "endTime" > $3::time LIMIT 1',
+        [d.doctorId, d.dayOfWeek, d.startTime, d.endTime],
+      );
+      if (clash.length) throw new ConflictException('الدكتور عنده جدول متداخل مع الوقت ده في نفس اليوم');
+
+      const rows = await m.query(
+        'INSERT INTO "doctor_schedules" ("doctorId", "dayOfWeek", "startTime", "endTime", "clinicId") VALUES ($1, $2, $3, $4, $5) RETURNING "id"',
+        [d.doctorId, d.dayOfWeek, d.startTime, d.endTime, id],
+      );
+      return rows[0];
+    });
+  }
+
+  @Delete('schedules/:scheduleId')
+  @Roles(Role.Admin)
+  async removeSchedule(@Param('scheduleId', ParseUUIDPipe) scheduleId: string) {
+    const [s] = await this.db.query('SELECT "id" FROM "doctor_schedules" WHERE "id" = $1', [scheduleId]);
+    if (!s) throw new NotFoundException('الجدول غير موجود');
+    await this.db.query('DELETE FROM "doctor_schedules" WHERE "id" = $1', [scheduleId]);
+    return { ok: true };
+  }
+}
+
+
+===== C:\dev\hmis\api\src\migrations\1797984000000-AddVisits.ts =====
+
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddVisits1797984000000 implements MigrationInterface {
+  async up(q: QueryRunner): Promise<void> {
+    await q.query(`CREATE TABLE "visits" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "patientId" uuid NOT NULL REFERENCES "patients"("id"), "type" varchar NOT NULL, "triage" int, "complaint" varchar NOT NULL, "bp" varchar, "pulse" int, "temp" numeric(4,1), "spo2" int, "diagnosis" text, "treatment" text, "status" varchar NOT NULL DEFAULT 'waiting', "createdBy" varchar NOT NULL, "doctorEmail" varchar, "createdAt" timestamptz NOT NULL DEFAULT now())`);
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('DROP TABLE "visits"');
+  }
+}
+
+
+===== C:\dev\hmis\api\src\migrations\1798156800000-AddRxVisit.ts =====
+
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddRxVisit1798156800000 implements MigrationInterface {
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "prescriptions" ADD COLUMN IF NOT EXISTS "visitId" uuid REFERENCES "visits"("id")');
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "prescriptions" DROP COLUMN IF EXISTS "visitId"');
+  }
+}
+
+
+===== C:\dev\hmis\api\src\migrations\1800230400000-AddClinics.ts =====
+
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddClinics1800230400000 implements MigrationInterface {
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('CREATE TABLE "clinics" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" varchar NOT NULL, "isActive" boolean NOT NULL DEFAULT true)');
+    await q.query('CREATE UNIQUE INDEX "clinics_name_uq" ON "clinics" (lower("name"))');
+    await q.query('ALTER TABLE "doctor_schedules" ADD COLUMN "clinicId" uuid REFERENCES "clinics"("id")');
+    await q.query('CREATE INDEX "doctor_schedules_clinic_idx" ON "doctor_schedules" ("clinicId")');
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('DROP INDEX IF EXISTS "doctor_schedules_clinic_idx"');
+    await q.query('ALTER TABLE "doctor_schedules" DROP COLUMN IF EXISTS "clinicId"');
+    await q.query('DROP TABLE IF EXISTS "clinics"');
+  }
+}
+
+===== C:\dev\hmis\api\src\visits\visits.module.ts =====
+
+import { ProfileController } from './profile.controller';
+import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, MinLength } from 'class-validator';
+import { DataSource } from 'typeorm';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Role } from '../users/role.enum';
+
+export class VisitDto {
+  @IsUUID() patientId: string;
+  @IsIn(['clinic', 'emergency']) type: string;
+  @IsString() @MinLength(2) complaint: string;
+  @IsOptional() @IsInt() @Min(1) @Max(5) triage?: number;
+}
+export class VitalsDto {
+  @IsOptional() @Matches(/^\d{2,3}\/\d{2,3}$/) bp?: string;
+  @IsOptional() @IsInt() @Min(20) @Max(300) pulse?: number;
+  @IsOptional() @IsNumber() @Min(30) @Max(45) temp?: number;
+  @IsOptional() @IsInt() @Min(30) @Max(100) spo2?: number;
+}
+export class CloseDto {
+  @IsString() @MinLength(2) diagnosis: string;
+  @IsString() @MinLength(2) treatment: string;
+}
+export class VisitRxDto {
+  @IsUUID() drugId: string;
+  @IsInt() @Min(1) quantity: number;
+  @IsOptional() @IsString() instructions?: string;
+}
+type U = { user: { email: string; role: string } };
+
+@Controller('visits')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+export class VisitsController {
+  constructor(private db: DataSource) {}
+
+  @Get()
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  async list(@Req() req: U, @Query('patientId', new ParseUUIDPipe({ optional: true })) patientId?: string) {
+    const rows = await this.db.query(
+      `SELECT v.*, p."fullName", p."mrn" FROM "visits" v JOIN "patients" p ON p."id" = v."patientId"
+       WHERE ($1::uuid IS NULL OR v."patientId" = $1::uuid)
+       ORDER BY (v."status" = 'done'), (v."type" = 'emergency') DESC, v."triage" NULLS LAST, v."createdAt" DESC LIMIT 100`,
+      [patientId ?? null],
+    );
+    if (req.user.role !== Role.Receptionist) return rows;
+    return rows.map((r: object) => ({ ...r, diagnosis: null, treatment: null }));
+  }
+
+  @Post()
+  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
+  async create(@Body() d: VisitDto, @Req() req: U) {
+    await this.db.query('INSERT INTO "visits" ("patientId", "type", "complaint", "triage", "createdBy") VALUES ($1, $2, $3, $4, $5)',
+      [d.patientId, d.type, d.complaint, d.type === 'emergency' ? (d.triage ?? 3) : null, req.user.email]);
+    return { ok: true };
+  }
+
+  @Post(':id/prescribe')
+  @Roles(Role.Admin, Role.Doctor)
+  async prescribe(@Param('id', ParseUUIDPipe) id: string, @Body() d: VisitRxDto, @Req() req: U) {
+    const [visit] = await this.db.query('SELECT "id", "patientId", "status" FROM "visits" WHERE "id" = $1', [id]);
+    if (!visit || visit.status !== 'waiting') throw new BadRequestException('الزيارة مقفولة أو مش موجودة');
+    const [doctor] = await this.db.query('SELECT d."id" FROM "doctors" d JOIN "users" u ON u."id" = d."userId" WHERE u."email" = $1', [req.user.email]);
+    if (!doctor) throw new BadRequestException('حسابك مش مسجل في جدول الأطباء');
+    await this.db.transaction(async (m) => {
+      const [rx] = await m.query('INSERT INTO "prescriptions" ("patientId", "doctorId", "visitId") VALUES ($1, $2, $3) RETURNING "id"', [visit.patientId, doctor.id, id]);
+      await m.query('INSERT INTO "prescription_items" ("prescriptionId", "drugId", "quantity", "instructions") VALUES ($1, $2, $3, $4)', [rx.id, d.drugId, d.quantity, d.instructions ?? null]);
+    });
+    return { ok: true };
+  }
+
+  @Patch(':id/vitals')
+  @Roles(Role.Admin, Role.Doctor, Role.Nurse)
+  async vitals(@Param('id', ParseUUIDPipe) id: string, @Body() d: VitalsDto) {
+    const rows = await this.db.query(
+      `WITH u AS (UPDATE "visits" SET "bp" = COALESCE($2, "bp"), "pulse" = COALESCE($3, "pulse"), "temp" = COALESCE($4, "temp"), "spo2" = COALESCE($5, "spo2")
+       WHERE "id" = $1 AND "status" = 'waiting' RETURNING "id") SELECT "id" FROM u`,
+      [id, d.bp ?? null, d.pulse ?? null, d.temp ?? null, d.spo2 ?? null]);
+    if (!rows.length) throw new BadRequestException('الزيارة مقفولة أو مش موجودة');
+    return { ok: true };
+  }
+
+  @Patch(':id/close')
+  @Roles(Role.Admin, Role.Doctor)
+  async close(@Param('id', ParseUUIDPipe) id: string, @Body() d: CloseDto, @Req() req: U) {
+    const rows = await this.db.query(
+      `WITH u AS (UPDATE "visits" SET "diagnosis" = $2, "treatment" = $3, "doctorEmail" = $4, "status" = 'done'
+       WHERE "id" = $1 AND "status" = 'waiting' RETURNING "id") SELECT "id" FROM u`,
+      [id, d.diagnosis, d.treatment, req.user.email]);
+    if (!rows.length) throw new BadRequestException('الزيارة مقفولة أو مش موجودة');
+    return { ok: true };
+  }
+}
+
+@Module({ controllers: [VisitsController, ProfileController] })
+export class VisitsModule {}
+
+
+

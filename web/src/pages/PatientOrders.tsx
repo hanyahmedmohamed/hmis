@@ -50,9 +50,11 @@ export default function PatientOrders({ kind }: { kind: 'outpatient' | 'inpatien
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>{kind === 'outpatient' ? 'أوردر مريض — الخارجي' : 'أوردر مريض — الداخلي'}</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>{kind === 'outpatient' ? 'أوردر مريض — الخارجي' : 'أوردر مريض — الداخلي'}</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       <h3>أوردر جديد</h3>

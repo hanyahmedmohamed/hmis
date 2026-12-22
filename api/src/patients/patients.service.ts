@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, ILike, Repository } from 'typeorm';
 import { Patient } from './patient.entity';
@@ -17,6 +17,9 @@ export class PatientsService implements OnModuleInit {
   }
 
   async create(dto: CreatePatientDto) {
+    if ((dto.idType ?? 'national_id') === 'national_id' && !/^\d{14}$/.test(dto.nationalId)) {
+      throw new BadRequestException('الرقم القومي لازم يكون 14 رقم');
+    }
     if (dto.nationalId) {
       const exists = await this.repo.findOne({
         where: { nationalId: dto.nationalId },
@@ -34,13 +37,33 @@ export class PatientsService implements OnModuleInit {
 
       const patient = manager.create(Patient, {
         mrn,
-        fullName: dto.fullName,
-        nationalId: dto.nationalId ?? null,
+        fullName: [dto.nameAr1, dto.nameAr2, dto.nameAr3, dto.nameAr4].map((x) => x.trim()).join(' '),
+        fullNameEn: [dto.nameEn1, dto.nameEn2, dto.nameEn3, dto.nameEn4].map((x) => x.trim()).join(' '),
+        nationalId: dto.nationalId,
         dob: dto.dob,
         gender: dto.gender,
         phone: dto.phone ?? null,
         address: dto.address ?? null,
         bloodType: dto.bloodType ?? null,
+        isVip: dto.isVip ?? false,
+        companyId: dto.companyId ?? null,
+        photo: dto.photo ?? null,
+        details: {
+          nameAr: [dto.nameAr1, dto.nameAr2, dto.nameAr3, dto.nameAr4],
+          nameEn: [dto.nameEn1, dto.nameEn2, dto.nameEn3, dto.nameEn4],
+          idType: dto.idType ?? 'national_id',
+          nationality: dto.nationality,
+          referralSource: dto.referralSource,
+          birthPlace: dto.birthPlace,
+          maritalStatus: dto.maritalStatus,
+          job: dto.job,
+          homePhone: dto.homePhone,
+          email: dto.email,
+          notifyEmail: dto.notifyEmail ?? false,
+          notifySms: dto.notifySms ?? false,
+          ssn: dto.ssn,
+          notes: dto.notes,
+        },
       });
       return manager.save(patient);
     });
@@ -54,6 +77,8 @@ export class PatientsService implements OnModuleInit {
     return this.repo.find({
       where: [
         { fullName: ILike(`%${q}%`) },
+        { fullNameEn: ILike(`%${q}%`) },
+        { phone: ILike(`%${q}%`) },
         { mrn: ILike(`%${q}%`) },
         { nationalId: ILike(`%${q}%`) },
       ],

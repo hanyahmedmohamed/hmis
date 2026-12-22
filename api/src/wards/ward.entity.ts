@@ -1,18 +1,14 @@
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  Index,
-  ManyToOne,
-  OneToMany,
-  PrimaryGeneratedColumn,
-} from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { Patient } from '../patients/patient.entity';
+import type { Segment } from './stay';
 
-export enum BedType {
-  General = 'general',
-  SemiDeluxe = 'semi_deluxe',
-  Deluxe = 'deluxe',
+export interface OperationSnapshot {
+  serviceId: string;
+  name: string;
+  priceCents: number;
+  stayDays: number;
+  suppliesLimit: string;
+  drugsLimit: string;
 }
 
 export enum BedStatus {
@@ -21,62 +17,65 @@ export enum BedStatus {
   Maintenance = 'maintenance',
 }
 
-@Entity('wards')
-export class Ward {
+@Entity('floors')
+export class Floor {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ unique: true })
+  name: string;
+}
+
+// نوع الإقامة: سعر اليوم بتاعه جاي من الخدمة المربوطة بيه في قوايم الأسعار
+@Entity('accommodation_types')
+export class AccommodationType {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
   @Column({ unique: true })
   name: string;
 
-  @OneToMany(() => Bed, (b) => b.ward)
-  beds: Bed[];
+  @Column({ type: 'uuid' })
+  serviceId: string;
+}
 
-  @CreateDateColumn()
-  createdAt: Date;
+@Entity('rooms')
+export class Room {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
+  name: string;
+
+  @ManyToOne(() => Floor, { eager: true })
+  @JoinColumn({ name: 'floorId' })
+  floor: Floor;
+
+  @ManyToOne(() => AccommodationType, { eager: true })
+  @JoinColumn({ name: 'typeId' })
+  type: AccommodationType;
 }
 
 @Entity('beds')
-@Index(['ward', 'number'], { unique: true })
 export class Bed {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => Ward, (w) => w.beds, { eager: true, onDelete: 'CASCADE' })
-  ward: Ward;
+  @ManyToOne(() => Room, { eager: true })
+  @JoinColumn({ name: 'roomId' })
+  room: Room;
 
   @Column()
   number: string;
-
-  @Column({ type: 'enum', enum: BedType, default: BedType.General })
-  type: BedType;
 
   @Column({ type: 'enum', enum: BedStatus, default: BedStatus.Available })
   status: BedStatus;
 }
 
-@Entity('bed_rates')
-export class BedRate {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
-
-  @Column({ type: 'enum', enum: BedType, unique: true })
-  type: BedType;
-
-  @Column({ type: 'numeric', precision: 12, scale: 2 })
-  dailyRate: string;
-}
-
 @Entity('admissions')
 // المريض الواحد ميبقاش عنده غير دخول مفتوح واحد، والسرير كمان
-@Index('uq_open_admission_patient', ['patient'], {
-  unique: true,
-  where: '"dischargedAt" IS NULL',
-})
-@Index('uq_open_admission_bed', ['bed'], {
-  unique: true,
-  where: '"dischargedAt" IS NULL',
-})
+@Index('uq_open_admission_patient', ['patient'], { unique: true, where: '"dischargedAt" IS NULL' })
+@Index('uq_open_admission_bed', ['bed'], { unique: true, where: '"dischargedAt" IS NULL' })
 export class Admission {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -90,15 +89,29 @@ export class Admission {
   @Column({ type: 'varchar', nullable: true })
   reason: string | null;
 
-  // سعر اليوم وقت الدخول (بيتحدّث لو اتعمل تحويل لسرير بنوع تاني)
+  // الشركة اللي بيتحاسب على قايمتها (فاضي = القايمة الأساسية)
+  @Column({ type: 'uuid', nullable: true })
+  companyId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  listId: string | null;
+
+  // العملية وحدودها متثبّتة وقت الدخول
+  @Column({ type: 'jsonb', nullable: true })
+  operation: OperationSnapshot | null;
+
+  // إجمالي بنود اليوم الواحد على السرير الحالي
   @Column({ type: 'numeric', precision: 12, scale: 2 })
   dailyRate: string;
 
-  // تكلفة الإقامة اللي اتحسبت على أسرّة سابقة قبل أي تحويل
+  // رصيد من تحويلات اتعملت بالنظام القديم
   @Column({ type: 'numeric', precision: 12, scale: 2, default: 0 })
   accruedCharge: string;
 
-  // وقت بداية الفترة الحالية على السرير الحالي
+  // أسعار وخدمات كل فترة متثبّتة وقت الدخول/التحويل
+  @Column({ type: 'jsonb', nullable: true })
+  segments: Segment[] | null;
+
   @Column({ type: 'timestamptz' })
   currentSince: Date;
 

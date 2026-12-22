@@ -1,4 +1,4 @@
-﻿import { ProfileController } from './profile.controller';
+import { ProfileController } from './profile.controller';
 import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, MinLength } from 'class-validator';
@@ -10,8 +10,12 @@ import { Role } from '../users/role.enum';
 export class VisitDto {
   @IsUUID() patientId: string;
   @IsIn(['clinic', 'emergency']) type: string;
+  @IsOptional() @IsUUID() clinicId?: string;
   @IsString() @MinLength(2) complaint: string;
   @IsOptional() @IsInt() @Min(1) @Max(5) triage?: number;
+}
+export class CheckInDto {
+  @IsOptional() @IsString() @MinLength(2) complaint?: string;
 }
 export class VitalsDto {
   @IsOptional() @Matches(/^\d{2,3}\/\d{2,3}$/) bp?: string;
@@ -37,12 +41,17 @@ export class VisitsController {
 
   @Get()
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
-  async list(@Req() req: U, @Query('patientId', new ParseUUIDPipe({ optional: true })) patientId?: string) {
+  async list(
+    @Req() req: U,
+    @Query('patientId', new ParseUUIDPipe({ optional: true })) patientId?: string,
+    @Query('clinicId', new ParseUUIDPipe({ optional: true })) clinicId?: string,
+  ) {
     const rows = await this.db.query(
-      `SELECT v.*, p."fullName", p."mrn" FROM "visits" v JOIN "patients" p ON p."id" = v."patientId"
-       WHERE ($1::uuid IS NULL OR v."patientId" = $1::uuid)
+      `SELECT v.*, p."fullName", p."mrn", c."name" AS "clinicName" FROM "visits" v JOIN "patients" p ON p."id" = v."patientId"
+       LEFT JOIN "clinics" c ON c."id" = v."clinicId"
+       WHERE ($1::uuid IS NULL OR v."patientId" = $1::uuid) AND ($2::uuid IS NULL OR v."clinicId" = $2::uuid)
        ORDER BY (v."status" = 'done'), (v."type" = 'emergency') DESC, v."triage" NULLS LAST, v."createdAt" DESC LIMIT 100`,
-      [patientId ?? null],
+      [patientId ?? null, clinicId ?? null],
     );
     if (req.user.role !== Role.Receptionist) return rows;
     return rows.map((r: object) => ({ ...r, diagnosis: null, treatment: null }));
@@ -51,9 +60,49 @@ export class VisitsController {
   @Post()
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   async create(@Body() d: VisitDto, @Req() req: U) {
-    await this.db.query('INSERT INTO "visits" ("patientId", "type", "complaint", "triage", "createdBy") VALUES ($1, $2, $3, $4, $5)',
-      [d.patientId, d.type, d.complaint, d.type === 'emergency' ? (d.triage ?? 3) : null, req.user.email]);
+    let clinicId: string | null = null;
+    if (d.type === 'clinic' && d.clinicId) {
+      const [clinic] = await this.db.query('SELECT "isActive" FROM "clinics" WHERE "id" = $1', [d.clinicId]);
+      if (!clinic) throw new BadRequestException('العيادة غير موجودة');
+      if (!clinic.isActive) throw new BadRequestException('العيادة موقوفة');
+      clinicId = d.clinicId;
+    }
+    await this.db.query('INSERT INTO "visits" ("patientId", "type", "complaint", "triage", "createdBy", "clinicId") VALUES ($1, $2, $3, $4, $5, $6)',
+      [d.patientId, d.type, d.complaint, d.type === 'emergency' ? (d.triage ?? 3) : null, req.user.email, clinicId]);
     return { ok: true };
+  }
+
+  // تسجيل وصول مريض عنده موعد محجوز: بيفتح زيارة وبيقفل الموعد
+  @Post('from-appointment/:id')
+  @Roles(Role.Admin, Role.Receptionist)
+  async fromAppointment(@Param('id', ParseUUIDPipe) id: string, @Body() d: CheckInDto, @Req() req: U) {
+    return this.db.transaction(async (m) => {
+      const [appt] = await m.query(
+        'SELECT "id", "patientId", "doctorId", "startsAt", "status", "notes" FROM "appointments" WHERE "id" = $1 FOR UPDATE',
+        [id],
+      );
+      if (!appt) throw new BadRequestException('الموعد غير موجود');
+      if (appt.status !== 'booked') throw new BadRequestException('الموعد مش محجوز (اتلغى أو اتسجل وصوله قبل كده)');
+
+      // نعرف العيادة من جدول الدكتور في يوم وساعة الموعد (بتوقيت القاهرة)
+      const [slot] = await m.query(
+        `SELECT s."clinicId" FROM "doctor_schedules" s
+         WHERE s."doctorId" = $1 AND s."clinicId" IS NOT NULL
+           AND s."dayOfWeek" = EXTRACT(DOW FROM ($2::timestamptz AT TIME ZONE 'Africa/Cairo'))::int
+           AND s."startTime" <= ($2::timestamptz AT TIME ZONE 'Africa/Cairo')::time
+           AND s."endTime" > ($2::timestamptz AT TIME ZONE 'Africa/Cairo')::time
+         LIMIT 1`,
+        [appt.doctorId, appt.startsAt],
+      );
+
+      const complaint = d.complaint?.trim() || appt.notes || 'كشف بموعد مسبق';
+      const [visit] = await m.query(
+        'INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId") VALUES ($1, \'clinic\', $2, $3, $4, $5) RETURNING "id"',
+        [appt.patientId, complaint, req.user.email, slot?.clinicId ?? null, id],
+      );
+      await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);
+      return { ok: true, visitId: visit.id };
+    });
   }
 
   @Post(':id/prescribe')
@@ -95,5 +144,3 @@ export class VisitsController {
 
 @Module({ controllers: [VisitsController, ProfileController] })
 export class VisitsModule {}
-
-

@@ -80,9 +80,11 @@ export default function Issues() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>طلب صرف (من مخزن أو إدارة)</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>طلب صرف (من مخزن أو إدارة)</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       {(canStore || canDept) ? (

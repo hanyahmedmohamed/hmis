@@ -66,9 +66,11 @@ export default function Purchases() {
   const targets = kind === 'drug' ? data.drugs : data.items;
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/">الرئيسية</Link>
-      <h2>أوامر الشراء</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>أوامر الشراء</h1>
+        <Link to="/">الرئيسية</Link>
+      </header>
       <p>{msg}</p>
       {can('inventory.manage') && (
         <form onSubmit={create}>

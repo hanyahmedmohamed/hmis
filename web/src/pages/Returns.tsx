@@ -73,9 +73,11 @@ export default function Returns() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', padding: 24 }}>
-      <Link to="/stock">القايمة</Link>
-      <h2>الارتجاع</h2>
+    <div className="page" dir="rtl">
+      <header className="page-top">
+        <h1>الارتجاع</h1>
+        <Link to="/stock">القايمة</Link>
+      </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       {myStores.length ? (

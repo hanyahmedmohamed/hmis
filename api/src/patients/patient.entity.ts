@@ -28,6 +28,22 @@ export class Patient {
   address: string | null;
 
   
+  @Column({ type: 'varchar', nullable: true })
+  fullNameEn: string | null;
+
+  @Column({ default: false })
+  isVip: boolean;
+
+  // الفئة المالية (الشركة المتعاقدة)، فاضي = نقدي
+  @Column({ type: 'uuid', nullable: true })
+  companyId: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  details: Record<string, unknown> | null;
+
+  @Column({ type: 'text', nullable: true, select: false })
+  photo: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
   // فصيلة الدم (اختياري، بتتسجّل بعد تحليل مؤكد)

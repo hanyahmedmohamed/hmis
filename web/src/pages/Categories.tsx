@@ -42,9 +42,16 @@ export default function Categories() {
   if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية")}</p></div>;
 
   return (
-    <div dir={dir()} style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a', padding: 24, display: 'grid', gap: 20, alignContent: 'start' }}>
-      <div><Link to="/">{t("الرئيسية")}</Link> | <Link to="/catalog">{t("دليل الخدمات")}</Link> | <Link to="/prices">{t("قوائم الأسعار")}</Link> | <Link to="/companies">{t("الشركات")}</Link></div>
-      <h2 style={{ margin: 0 }}>{t("الأقسام")}</h2>
+    <div className="page" dir={dir()}>
+      <header className="page-top">
+        <h1>{t("الأقسام")}</h1>
+        <nav>
+          <Link to="/">{t("الرئيسية")}</Link>
+          <Link to="/catalog">{t("دليل الخدمات")}</Link>
+          <Link to="/prices">{t("قوائم الأسعار")}</Link>
+          <Link to="/companies">{t("الشركات")}</Link>
+        </nav>
+      </header>
       <p style={{ margin: 0, color: '#64748b' }}>{t("هنا أسماء الأقسام بس (عربي وإنجليزي). الخصم ونسبة الخدمة الطبية بتتظبط من قوائم الأسعار والشركات")}.</p>
       {msg && <p style={{ margin: 0 }}>{msg}</p>}
 

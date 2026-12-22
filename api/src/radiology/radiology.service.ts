@@ -45,7 +45,7 @@ export class RadiologyService {
 
   findOrders(status?: string) {
     return this.orders.find({
-      where: status ? { status: status as RadOrderStatus } : {},
+      where: { released: true, ...(status ? { status: status as RadOrderStatus } : {}) },
       order: { createdAt: 'DESC' },
       take: 100,
     });

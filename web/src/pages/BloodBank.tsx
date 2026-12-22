@@ -106,7 +106,7 @@ export default function BloodBank() {
   }
 
   return (
-    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+    <div dir="rtl" style={{ minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
       <header style={{ background: '#2563eb', color: 'white', padding: '14px 24px', display: 'flex', justifyContent: 'space-between' }}>
         <strong>بنك الدم</strong>
         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>
