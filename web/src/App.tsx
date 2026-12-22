@@ -2,6 +2,7 @@
 import Categories from './pages/Categories';
 import Catalog from './pages/Catalog';
 import Companies from './pages/Companies';
+import { PatientReturns, SuggestedPurchases } from './pages/StockExtras';
 import Prices from './pages/Prices';
 import Accounts from './pages/Accounts';
 import Visits from './pages/Visits';
@@ -41,6 +42,7 @@ import PricingTiers from './pages/PricingTiers';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Returns from './pages/Returns';
 import StockMenu from './pages/StockMenu';
+import Consignments from './pages/Consignments';
 import StockReports from './pages/StockReports';
 import Adjustments from './pages/Adjustments';
 import SupplierAccounts from './pages/SupplierAccounts';
@@ -117,6 +119,9 @@ export default function App() {
 <Route path="/pricing-tiers" element={<Protected any={['accounts.manage', 'inventory.manage']}><PricingTiers /></Protected>} />
 <Route path="/purchase-orders" element={<Protected><PurchaseOrders /></Protected>} />
 <Route path="/returns" element={<Protected><Returns /></Protected>} />
+<Route path="/patient-returns" element={<Protected><PatientReturns /></Protected>} />
+<Route path="/suggested-purchases" element={<Protected><SuggestedPurchases /></Protected>} />
+<Route path="/consignments" element={<Protected><Consignments /></Protected>} />
 <Route path="/stock" element={<Protected><StockMenu /></Protected>} />
 <Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
 <Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />

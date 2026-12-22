@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -25,6 +26,12 @@ export class PatientsController {
   @Roles(Role.Admin, Role.Receptionist)
   create(@Body() dto: CreatePatientDto) {
     return this.patientsService.create(dto);
+  }
+
+  @Patch(':id')
+  @Roles(Role.Admin, Role.Receptionist)
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreatePatientDto) {
+    return this.patientsService.update(id, dto);
   }
 
   @Get()

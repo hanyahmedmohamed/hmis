@@ -2,11 +2,11 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { Invoice, InvoiceItem, InvoiceStatus } from '../billing/invoice.entity';
-import { effectivePrices } from '../inventory/list-pricing';
-import { PricesController } from '../inventory/prices.controller';
+import { patientItems } from '../billing/unbilled';
 import { PatientsService } from '../patients/patients.service';
+import { dayLines, operationSnapshot } from './stay-pricing';
 import { AdmitDto } from './dto/admit.dto';
-import { Admission, Bed, BedStatus, OperationSnapshot } from './ward.entity';
+import { Admission, Bed, BedStatus } from './ward.entity';
 import { fromCents, toCents } from '../common/rules';
 import { DayLine, Segment, stayCharges } from './stay';
 
@@ -22,66 +22,8 @@ export class WardsService implements OnModuleInit {
     await this.dataSource.query('CREATE SEQUENCE IF NOT EXISTS invoice_seq START 1');
   }
 
-  // بنود اليوم الواحد: سعر الإقامة + خدمات النوع + سطر الخدمة الطبية، بقايمة الشركة أو الأساسية
-  async dayLines(bedId: string, companyId: string | null, listId: string | null): Promise<{ label: string; lines: DayLine[] }> {
-    const [room] = await this.dataSource.query(
-      `SELECT b."number", r."name" AS "room", f."name" AS "floor", t."id" AS "typeId", t."name" AS "type", t."serviceId"
-       FROM "beds" b JOIN "rooms" r ON r."id" = b."roomId" JOIN "floors" f ON f."id" = r."floorId"
-       JOIN "accommodation_types" t ON t."id" = r."typeId" WHERE b."id" = $1`,
-      [bedId],
-    );
-    if (!room) throw new BadRequestException('السرير مش مربوط بغرفة ونوع إقامة');
-    const extra: { serviceId: string; qty: number }[] = await this.dataSource.query('SELECT "serviceId", "qty" FROM "accommodation_services" WHERE "typeId" = $1', [room.typeId]);
-    const items = [{ serviceId: room.serviceId as string, qty: 1 }, ...extra];
-    const ids = items.map((i) => i.serviceId);
-    const names = new Map<string, string>(
-      (await this.dataSource.query('SELECT "id", "name" FROM "price_list" WHERE "id" = ANY($1::uuid[])', [ids])).map((r: { id: string; name: string }) => [r.id, r.name]),
-    );
-
-    // لو فيه خدمة من غير سعر نقول اسمها بدل ما تنزل بصفر
-    const [list] = companyId
-      ? await this.dataSource.query('SELECT "listId" AS "id" FROM "companies" WHERE "id" = $1', [companyId])
-      : await this.dataSource.query('SELECT "id" FROM "price_lists" WHERE CASE WHEN $1::uuid IS NULL THEN "isDefault" ELSE "id" = $1::uuid END', [listId]);
-    if (!list) throw new BadRequestException('الشركة أو قايمة الأسعار مش موجودة');
-    const priced = await effectivePrices(this.dataSource, list.id);
-    const special: { serviceId: string }[] = companyId
-      ? await this.dataSource.query('SELECT "serviceId" FROM "company_service_prices" WHERE "companyId" = $1', [companyId])
-      : [];
-    const missing = ids.filter((id) => !priced.has(id) && !special.some((s) => s.serviceId === id));
-    if (missing.length) throw new BadRequestException(`خدمات مش مسعّرة في قايمة الأسعار: ${missing.map((id) => names.get(id)).join('، ')}`);
-
-    const quote = await new PricesController(this.dataSource).quoteBasket(items, companyId ?? undefined, list.id);
-    const lines: DayLine[] = [
-      ...quote.lines.map((l) => ({ name: names.get(l.serviceId)!, qty: l.qty, unitCents: toCents(l.unitPrice) })),
-      ...quote.feeLines.map((f) => ({ name: `خدمة طبية ${f.category}`, qty: 1, unitCents: toCents(f.amount) })),
-    ];
-    return { label: `${room.floor} / ${room.room} / سرير ${room.number}`, lines };
-  }
-
   private dayTotal(lines: DayLine[]) {
     return fromCents(lines.reduce((s, l) => s + l.qty * l.unitCents, 0));
-  }
-
-  // سعر العملية من قايمة المريض مع حدودها
-  private async operationSnapshot(serviceId: string, companyId: string | null, listId: string | null): Promise<OperationSnapshot> {
-    const [op] = await this.dataSource.query(
-      'SELECT o.*, s."name" FROM "operation_packages" o JOIN "price_list" s ON s."id" = o."serviceId" WHERE o."serviceId" = $1',
-      [serviceId],
-    );
-    if (!op) throw new BadRequestException('العملية مش متظبطة');
-    const [list] = companyId
-      ? await this.dataSource.query('SELECT "listId" AS "id" FROM "companies" WHERE "id" = $1', [companyId])
-      : await this.dataSource.query('SELECT "id" FROM "price_lists" WHERE CASE WHEN $1::uuid IS NULL THEN "isDefault" ELSE "id" = $1::uuid END', [listId]);
-    if (!list) throw new BadRequestException('الشركة أو قايمة الأسعار مش موجودة');
-    const special = companyId
-      ? await this.dataSource.query('SELECT 1 FROM "company_service_prices" WHERE "companyId" = $1 AND "serviceId" = $2', [companyId, serviceId])
-      : [];
-    if (!special.length && !(await effectivePrices(this.dataSource, list.id)).has(serviceId)) {
-      throw new BadRequestException(`العملية مش مسعّرة في قايمة الأسعار: ${op.name}`);
-    }
-    const quote = await new PricesController(this.dataSource).quoteBasket([{ serviceId, qty: 1 }], companyId ?? undefined, list.id);
-    const priceCents = [...quote.lines.map((l) => toCents(l.unitPrice)), ...quote.feeLines.map((f) => toCents(f.amount))].reduce((a, b) => a + b, 0);
-    return { serviceId, name: op.name, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
   }
 
   private async statement(admission: Admission, to: Date, db: EntityManager = this.dataSource.manager) {
@@ -92,7 +34,7 @@ export class WardsService implements OnModuleInit {
     if (op) {
       // المنصرف للمريض: اللي ليه drugId دوا، والباقي مستلزمات
       const rows: { drug: boolean; amount: string }[] = await db.query(
-        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum(l."dispensedQty" * i."salePrice") AS "amount"
+        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum((l."dispensedQty" - l."returnedQty") * i."salePrice") AS "amount"
          FROM "patient_orders" o JOIN "patient_order_lines" l ON l."orderId" = o."id" JOIN "inv_items" i ON i."id" = l."itemId"
          WHERE o."admissionId" = $1 GROUP BY 1`,
         [admission.id],
@@ -110,7 +52,12 @@ export class WardsService implements OnModuleInit {
     }
     const carried = toCents(admission.accruedCharge);
     if (carried) r.lines.unshift({ description: 'إقامة سابقة قبل التحويل', quantity: 1, unitCents: carried });
-    return { ...r, usage, totalCents: r.totalCents + carried };
+    // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
+    const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
+    const added = [...items.charges, ...(op ? [] : items.supplies)];
+    r.lines.push(...added);
+    r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
+    return { ...r, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
   }
 
   // الحساب لحد دلوقتي (قبل الخروج)
@@ -128,7 +75,7 @@ export class WardsService implements OnModuleInit {
 
   // معاينة: المريض هينزل عليه إيه في اليوم قبل ما يدخل
   async quote(bedId: string, companyId: string | null, listId: string | null) {
-    const { lines } = await this.dayLines(bedId, companyId, listId);
+    const { lines } = await dayLines(this.dataSource, bedId, companyId, listId);
     return {
       lines: lines.map((l) => ({ name: l.name, quantity: l.qty, unitPrice: fromCents(l.unitCents) })),
       total: this.dayTotal(lines),
@@ -141,10 +88,11 @@ export class WardsService implements OnModuleInit {
     const patient = await this.patientsService.findOne(dto.patientId);
     if (!patient) throw new NotFoundException('المريض غير موجود');
 
-    const companyId = dto.companyId ?? null;
+    // لو محددش شركة ولا قايمة، ياخد شركة المريض
+    const companyId = dto.companyId ?? (dto.listId ? null : patient.companyId);
     const listId = companyId ? null : (dto.listId ?? null);
-    const day = await this.dayLines(dto.bedId, companyId, listId);
-    const operation = dto.operationId ? await this.operationSnapshot(dto.operationId, companyId, listId) : null;
+    const day = await dayLines(this.dataSource, dto.bedId, companyId, listId);
+    const operation = dto.operationId ? await operationSnapshot(this.dataSource, dto.operationId, companyId, listId) : null;
 
     return this.dataSource.transaction(async (manager) => {
       const bed = await this.lockBed(manager, dto.bedId);
@@ -186,7 +134,7 @@ export class WardsService implements OnModuleInit {
   async transfer(admissionId: string, newBedId: string) {
     const current = await this.admissions.findOne({ where: { id: admissionId } });
     if (!current) throw new NotFoundException('الدخول غير موجود');
-    const day = await this.dayLines(newBedId, current.companyId, current.listId);
+    const day = await dayLines(this.dataSource, newBedId, current.companyId, current.listId);
 
     return this.dataSource.transaction(async (manager) => {
       const admission = await this.lockAdmission(manager, admissionId);
@@ -253,6 +201,8 @@ export class WardsService implements OnModuleInit {
           ),
         }),
       );
+
+      await statement.markBilled(invoice.id);
 
       return { admission, invoice: { id: invoice.id, number, total: invoice.total } };
     });

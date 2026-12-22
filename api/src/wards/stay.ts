@@ -3,7 +3,7 @@ import { billableDays } from '../common/rules';
 
 export interface DayLine { name: string; qty: number; unitCents: number }
 // فترة = من وقت معيّن المريض على سرير ليه بنود يومية معيّنة
-export interface Segment { from: string; label: string; lines: DayLine[] }
+export interface Segment { from: string; label: string; bedId?: string; lines: DayLine[] }
 export interface ChargeLine { description: string; quantity: number; unitCents: number }
 
 const DAY_MS = 86_400_000;

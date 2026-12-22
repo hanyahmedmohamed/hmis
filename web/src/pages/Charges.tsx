@@ -8,7 +8,7 @@ interface Svc { id: string; name: string; category: string }
 interface Company { id: string; name: string; listName: string; isCash: boolean }
 interface Charge {
   id: string; description: string; category: string; qty: number; unitPrice: string; status: 'unpaid' | 'paid' | 'cancelled';
-  companyId: string | null; isCash: boolean; labStatus: string | null; radStatus: string | null;
+  companyId: string | null; isCash: boolean; invoiceId: string | null; labStatus: string | null; radStatus: string | null;
 }
 
 const STATUS: Record<string, string> = { unpaid: 'مستني الدفع', paid: 'مدفوع', cancelled: 'ملغي' };
@@ -36,7 +36,7 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
   const total = (c: Charge) => c.qty * Math.round(Number(c.unitPrice) * 100);
   const live = charges.filter((c) => c.status !== 'cancelled');
   const sum = (list: Charge[]) => list.reduce((s, c) => s + total(c), 0) / 100;
-  const payable = charges.filter((c) => c.status === 'unpaid' && c.isCash && kind === 'outpatient');
+  const payable = charges.filter((c) => c.status === 'unpaid' && !c.invoiceId && c.isCash && kind === 'outpatient');
 
   const loadEncs = () => api.get('/charges/encounters', { params: { kind } }).then((r) => setEncs(r.data)).catch((e) => setMsg(errMsg(e)));
   const loadCharges = (id = refId) => (id ? api.get('/charges', { params: { refId: id } }).then((r) => setCharges(r.data)).catch((e) => setMsg(errMsg(e))) : setCharges([]));
@@ -68,6 +68,14 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
     try {
       const r = (await api.post('/charges/pay', { chargeIds: sel })).data;
       setMsg(`تم التحصيل: إيصال ${r.number} بمبلغ ${r.amount}`); setSel([]); loadCharges();
+    } catch (e) { setMsg(errMsg(e)); }
+  }
+
+  async function makeInvoice() {
+    if (!window.confirm('إصدار فاتورة بكل اللي لسه منزلش في فاتورة؟')) return;
+    try {
+      const r = (await api.post(`/charges/visit/${refId}/invoice`)).data;
+      setMsg(`صدرت فاتورة ${r.number} بمبلغ ${r.total}`); loadCharges();
     } catch (e) { setMsg(errMsg(e)); }
   }
 
@@ -133,9 +141,9 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
                   <td>{canPay && payable.some((p) => p.id === c.id) && <input type="checkbox" checked={sel.includes(c.id)} onChange={() => toggle(c.id)} />}</td>
                   <td>{c.description}</td><td>{c.category}</td><td>{c.qty}</td>
                   <td>{money(Number(c.unitPrice))}</td><td>{money(total(c) / 100)}</td>
-                  <td>{c.status === 'unpaid' && !c.isCash ? 'على الشركة' : STATUS[c.status]}</td>
+                  <td>{c.invoiceId ? 'في فاتورة' : c.status === 'unpaid' && !c.isCash ? 'على الشركة' : STATUS[c.status]}</td>
                   <td>{c.labStatus || c.radStatus ? EXEC[(c.labStatus ?? c.radStatus)!] : ''}</td>
-                  <td>{c.status === 'unpaid' && <button onClick={() => cancel(c.id)}>إلغاء</button>}</td>
+                  <td>{c.status === 'unpaid' && !c.invoiceId && <button onClick={() => cancel(c.id)}>إلغاء</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -144,7 +152,8 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
           {canPay && payable.length > 0 && (
             <button onClick={pay} disabled={!sel.length} style={{ padding: 10 }}>تحصيل المحدد ({money(selTotal)}) وإصدار إيصال</button>
           )}
-          {kind === 'inpatient' && <p style={{ color: '#6b7280' }}>الداخلي بيتحاسب من تحت الحساب (بيتضاف في المرحلة التالية).</p>}
+          {canPay && kind === 'outpatient' && <button onClick={makeInvoice} style={{ padding: 10, marginRight: 8 }}>إصدار فاتورة</button>}
+          {kind === 'inpatient' && <p style={{ color: '#6b7280' }}>الخدمات دي بتنزل في فاتورة الخروج.</p>}
         </>
       )}
     </div>

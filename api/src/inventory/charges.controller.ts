@@ -6,6 +6,9 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
 import { PricesController } from './prices.controller';
+import { repriceCharges } from './reprice-charges';
+import { patientItems } from '../billing/unbilled';
+import { fromCents } from '../common/rules';
 
 const LAB = 'تحاليل';
 const RAD = 'أشعة';
@@ -100,9 +103,33 @@ export class ChargesController {
       if (!v) throw new NotFoundException('الزيارة مش موجودة');
       const [co] = await m.query('SELECT "isCash" FROM "companies" WHERE "id" = $1', [d.companyId]);
       if (!co) throw new BadRequestException('الشركة مش موجودة');
-      const repriced = await this.reprice(m, id, 'outpatient', d.companyId, null, co.isCash);
+      const [paid] = await m.query(`SELECT 1 AS "x" FROM "patient_charges" WHERE "visitId" = $1 AND "status" = 'paid' LIMIT 1`, [id]);
+      if (paid) throw new BadRequestException('فيه بنود اتدفعت بإيصال، محتاجة مرتجع قبل تغيير الدافع');
+      const repriced = await repriceCharges(this.db, m, id, 'outpatient', d.companyId, co.isCash);
       await m.query('UPDATE "visits" SET "companyId" = $2 WHERE "id" = $1', [id, d.companyId]);
       return { ok: true, repriced };
+    });
+  }
+
+  // فاتورة الخارجي: خدمات الآجل وأي أدوية ومستلزمات اتصرفت للزيارة ولسه منزلتش في فاتورة
+  @Post('visit/:id/invoice')
+  @Roles(Role.Admin, Role.Receptionist)
+  invoiceVisit(@Param('id', ParseUUIDPipe) id: string) {
+    return this.db.transaction(async (m) => {
+      const [v] = await m.query('SELECT "patientId" FROM "visits" WHERE "id" = $1 FOR UPDATE', [id]);
+      if (!v) throw new NotFoundException('الزيارة مش موجودة');
+      const items = await patientItems(m, { visitId: id });
+      const lines = [...items.charges, ...items.supplies, ...items.rx];
+      if (!lines.length) throw new BadRequestException('مفيش حاجة جديدة تنزل في فاتورة');
+      const total = fromCents(lines.reduce((s, l) => s + l.quantity * l.unitCents, 0));
+      const [seq] = await m.query(`SELECT nextval('invoice_seq') AS "n"`);
+      const number = `INV-${String(seq.n).padStart(8, '0')}`;
+      const [inv] = await m.query('INSERT INTO "invoices" ("number", "patientId", "total") VALUES ($1, $2, $3) RETURNING "id"', [number, v.patientId, total]);
+      for (const l of lines) {
+        await m.query('INSERT INTO "invoice_items" ("invoiceId", "description", "quantity", "unitPrice") VALUES ($1, $2, $3, $4)', [inv.id, l.description, l.quantity, fromCents(l.unitCents)]);
+      }
+      await items.markBilled(inv.id);
+      return { number, total };
     });
   }
 
@@ -154,6 +181,7 @@ export class ChargesController {
       if (!c) throw new NotFoundException('البند مش موجود');
       if (c.status === 'cancelled') throw new BadRequestException('البند ملغي قبل كده');
       if (c.status === 'paid') throw new BadRequestException('البند اتدفع، محتاج مرتجع');
+      if (c.invoiceId) throw new BadRequestException('البند نزل في فاتورة، مينفعش يتلغي');
       if (c.labOrderId) {
         const [o] = await m.query('SELECT "status" FROM "lab_orders" WHERE "id" = $1 FOR UPDATE', [c.labOrderId]);
         if (o.status !== 'ordered') throw new BadRequestException('التحليل اتنفذ، مينفعش يتلغي');
@@ -181,6 +209,8 @@ export class ChargesController {
       );
       if (rows.length !== ids.length) throw new BadRequestException('بند مش موجود');
       if (rows.some((r) => r.status !== 'unpaid')) throw new BadRequestException('فيه بند مدفوع أو ملغي');
+      const [billed] = await m.query('SELECT 1 AS "x" FROM "patient_charges" WHERE "id" = ANY($1::uuid[]) AND "invoiceId" IS NOT NULL LIMIT 1', [ids]);
+      if (billed) throw new BadRequestException('فيه بند نزل في فاتورة');
       const [credit] = await m.query(
         'SELECT 1 AS "x" FROM "patient_charges" c JOIN "companies" co ON co."id" = c."companyId" WHERE c."id" = ANY($1::uuid[]) AND NOT co."isCash" LIMIT 1',
         [ids],
@@ -205,39 +235,10 @@ export class ChargesController {
 
   // ---------- مساعدات ----------
 
-  // إعادة تسعير بنود الزيارة أو الحجز بشركة جديدة، وطلبات المعمل والأشعة تظهر أو تتخبى حسب نوعها (كاش أو آجل)
-  private async reprice(m: EntityManager, refId: string, kind: 'outpatient' | 'inpatient', companyId: string | null, listId: string | null, isCash: boolean): Promise<number> {
-    const rows: { id: string; serviceId: string; qty: number; description: string; status: string; labOrderId: string | null; radOrderId: string | null }[] = await m.query(
-      `SELECT * FROM "patient_charges" WHERE ("visitId" = $1 OR "admissionId" = $1) AND "status" <> 'cancelled' ORDER BY "createdAt" FOR UPDATE`,
-      [refId],
-    );
-    if (rows.some((r) => r.status === 'paid')) throw new BadRequestException('فيه بنود اتدفعت بإيصال، محتاجة مرتجع قبل تغيير الدافع');
-    const released = !isCash || kind === 'inpatient';
-    const prices = new PricesController(this.db);
-    for (const r of rows) {
-      let unit: number;
-      try {
-        unit = (await prices.quoteBasket([{ serviceId: r.serviceId, qty: r.qty }], companyId ?? undefined, listId ?? undefined)).lines[0].unitPrice;
-      } catch (e) {
-        throw new BadRequestException(`${r.description}: ${(e as Error).message}`);
-      }
-      for (const [table, id] of [['lab_orders', r.labOrderId], ['radiology_orders', r.radOrderId]] as const) {
-        if (!id) continue;
-        if (!released) {
-          const [o] = await m.query(`SELECT "status", "released" FROM "${table}" WHERE "id" = $1 FOR UPDATE`, [id]);
-          if (o.released && o.status !== 'ordered') throw new BadRequestException(`${r.description}: القسم نفّذ الطلب، مينفعش يرجع كاش`);
-        }
-        await m.query(`UPDATE "${table}" SET "released" = $2 WHERE "id" = $1`, [id, released]);
-      }
-      await m.query('UPDATE "patient_charges" SET "companyId" = $2, "unitPrice" = $3 WHERE "id" = $1', [r.id, companyId, unit]);
-    }
-    return rows.length;
-  }
-
   private async ctx(m: EntityManager, kind: 'outpatient' | 'inpatient', refId: string): Promise<Ctx> {
     if (kind === 'outpatient') {
       const [v] = await m.query(
-        'SELECT v."patientId", v."companyId", co."isCash" FROM "visits" v LEFT JOIN "companies" co ON co."id" = v."companyId" WHERE v."id" = $1',
+        'SELECT v."patientId", v."companyId", co."isCash" FROM "visits" v LEFT JOIN "companies" co ON co."id" = v."companyId" WHERE v."id" = $1 FOR UPDATE OF v',
         [refId],
       );
       if (!v) throw new NotFoundException('الزيارة مش موجودة');
@@ -245,7 +246,7 @@ export class ChargesController {
       return { patientId: v.patientId, companyId: v.companyId, listId: null, isCash: v.isCash, visitId: refId, admissionId: null };
     }
     const [a] = await m.query(
-      'SELECT a."patientId", a."companyId", a."listId", a."dischargedAt", co."isCash" FROM "admissions" a LEFT JOIN "companies" co ON co."id" = a."companyId" WHERE a."id" = $1',
+      'SELECT a."patientId", a."companyId", a."listId", a."dischargedAt", co."isCash" FROM "admissions" a LEFT JOIN "companies" co ON co."id" = a."companyId" WHERE a."id" = $1 FOR UPDATE OF a',
       [refId],
     );
     if (!a) throw new NotFoundException('الحجز مش موجود');

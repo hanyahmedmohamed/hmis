@@ -89,6 +89,7 @@ export class PatientOrdersController {
   async dispense(@Param('id', ParseUUIDPipe) id: string, @Body() d: DispenseDto, @Req() req: U) {
     await this.stock.assertAccess(req.user, d.storeId, 'issue');
     await this.db.transaction(async (m) => {
+      await this.assertNotDischarged(m, id);
       const [o] = await m.query('SELECT * FROM "patient_orders" WHERE "id" = $1 FOR UPDATE', [id]);
       if (!o) throw new BadRequestException('الأوردر مش موجود');
       if (o.status !== 'pending' && o.status !== 'partial') throw new BadRequestException('الأوردر ده مش مستني صرف');
@@ -103,6 +104,7 @@ export class PatientOrdersController {
     await this.stock.assertAccess(req.user, d.storeId, 'issue');
     await this.db.transaction(async (m) => {
       const id = await this.insert(m, d, req.user.email);
+      await this.assertNotDischarged(m, id);
       const [o] = await m.query('SELECT * FROM "patient_orders" WHERE "id" = $1', [id]);
       const lines: { id: string; qty: number }[] = await m.query('SELECT "id", "qty" FROM "patient_order_lines" WHERE "orderId" = $1', [id]);
       await this.dispenseLines(m, o, d.storeId, lines.map((l) => ({ lineId: l.id, qty: l.qty })), req.user.email);
@@ -115,6 +117,15 @@ export class PatientOrdersController {
     const rows = await this.db.query(`UPDATE "patient_orders" SET "status" = 'cancelled' WHERE "id" = $1 AND "status" = 'pending' RETURNING "id"`, [id]);
     if (!rows.length) throw new BadRequestException('مينفعش تلغي أوردر اتصرف منه جزء أو خلص');
     return { ok: true };
+  }
+
+  // بعد الخروج الفاتورة اتقفلت. القفل على الدخول بيمنع صرف وخروج في نفس اللحظة
+  private async assertNotDischarged(m: EntityManager, orderId: string) {
+    const [a] = await m.query(
+      'SELECT a."dischargedAt" FROM "patient_orders" o JOIN "admissions" a ON a."id" = o."admissionId" WHERE o."id" = $1 FOR UPDATE OF a',
+      [orderId],
+    );
+    if (a?.dischargedAt) throw new BadRequestException('المريض خرج، مينفعش تصرف على الدخول ده');
   }
 
   private async insert(m: EntityManager, d: POrderDto, by: string): Promise<string> {

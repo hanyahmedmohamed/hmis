@@ -67,7 +67,7 @@ export class VisitsController {
       if (!clinic.isActive) throw new BadRequestException('العيادة موقوفة');
       clinicId = d.clinicId;
     }
-    await this.db.query('INSERT INTO "visits" ("patientId", "type", "complaint", "triage", "createdBy", "clinicId") VALUES ($1, $2, $3, $4, $5, $6)',
+    await this.db.query(`INSERT INTO "visits" ("patientId", "type", "complaint", "triage", "createdBy", "clinicId", "companyId") VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1))`,
       [d.patientId, d.type, d.complaint, d.type === 'emergency' ? (d.triage ?? 3) : null, req.user.email, clinicId]);
     return { ok: true };
   }
@@ -97,7 +97,7 @@ export class VisitsController {
 
       const complaint = d.complaint?.trim() || appt.notes || 'كشف بموعد مسبق';
       const [visit] = await m.query(
-        'INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId") VALUES ($1, \'clinic\', $2, $3, $4, $5) RETURNING "id"',
+        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1)) RETURNING "id"`,
         [appt.patientId, complaint, req.user.email, slot?.clinicId ?? null, id],
       );
       await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);

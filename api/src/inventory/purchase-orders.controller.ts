@@ -98,6 +98,15 @@ export class PurchaseOrdersController {
     });
   }
 
+  // إغلاق أمر التوريد: المتبقي مش هيتستلم. الفواتير المعلقة تتعتمد عادي
+  @Patch(':id/close')
+  @RequirePermissions(Permission.InventoryManage)
+  async close(@Param('id', ParseUUIDPipe) id: string) {
+    const rows = await this.db.query(`WITH u AS (UPDATE "purchase_orders" SET "status" = 'closed' WHERE "id" = $1 AND "status" IN ('sent', 'partial') RETURNING "id") SELECT "id" FROM u`, [id]);
+    if (!rows.length) throw new BadRequestException('الأمر مش مفتوح');
+    return { ok: true };
+  }
+
   // أمين المخزن يسجل الاستلام بالفاتورة
   @Post('receipts')
   async receive(@Body() d: ReceiptDto, @Req() req: U) {
@@ -105,6 +114,7 @@ export class PurchaseOrdersController {
       const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1 FOR UPDATE', [d.orderId]);
       if (!o) throw new BadRequestException('أمر التوريد مش موجود');
       await this.stock.assertAccess(req.user, o.storeId, 'receive', m);
+      if (o.status === 'closed') throw new BadRequestException('أمر التوريد مقفول');
       const today = new Date().toISOString().slice(0, 10);
       const [g] = await m.query('INSERT INTO "goods_receipts" ("orderId", "invoiceNo", "invoiceDate", "receivedBy") VALUES ($1, $2, $3, $4) RETURNING "id"', [o.id, d.invoiceNo.trim(), d.invoiceDate, req.user.email]);
       for (const l of d.lines) {
@@ -174,6 +184,6 @@ export class PurchaseOrdersController {
 
   private async refresh(m: EntityManager, orderId: string) {
     const [c] = await m.query('SELECT bool_and("receivedQty" >= "qty") AS "done", bool_or("receivedQty" > 0) AS "any" FROM "purchase_order_lines" WHERE "orderId" = $1', [orderId]);
-    await m.query('UPDATE "purchase_orders" SET "status" = $2 WHERE "id" = $1', [orderId, !c.any ? 'sent' : c.done ? 'received' : 'partial']);
+    await m.query(`UPDATE "purchase_orders" SET "status" = $2 WHERE "id" = $1 AND "status" <> 'closed'`, [orderId, !c.any ? 'sent' : c.done ? 'received' : 'partial']);
   }
 }

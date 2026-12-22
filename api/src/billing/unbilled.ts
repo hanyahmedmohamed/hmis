@@ -1,0 +1,52 @@
+import { EntityManager } from 'typeorm';
+import { toCents } from '../common/rules';
+
+export interface BillLine { description: string; quantity: number; unitCents: number }
+type Ref = { admissionId: string } | { visitId: string };
+type Row = { id: string; description: string; qty: number; price: string };
+
+const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price) });
+
+// كل اللي اتحمل على الدخول أو الزيارة: الخدمات، وأدوية ومستلزمات المخزن، وروشتات الزيارة
+// billed = true بيرجع اللي نزل في فاتورة قبل كده (لعرض حساب مريض خرج)
+export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
+  const isAdmission = 'admissionId' in ref;
+  const col = isAdmission ? '"admissionId"' : '"visitId"';
+  const id = isAdmission ? ref.admissionId : ref.visitId;
+
+  // الخارجي الكاش بيتحصل بإيصال، فخدماته مبتنزلش في فاتورة
+  const charges: Row[] = await m.query(
+    `SELECT c."id", c."description", c."qty", c."unitPrice" AS "price" FROM "patient_charges" c
+     LEFT JOIN "companies" co ON co."id" = c."companyId"
+     WHERE c.${col} = $1 AND c."status" = 'unpaid' AND c."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
+       ${isAdmission ? '' : 'AND NOT co."isCash"'}
+     ORDER BY c."createdAt" FOR UPDATE OF c`,
+    [id],
+  );
+  const qty = billed ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty" - l."invoicedQty"';
+  const supplies: (Row & { drug: boolean })[] = await m.query(
+    `SELECT l."id", i."name" AS "description", ${qty} AS "qty", i."salePrice" AS "price", (i."drugId" IS NOT NULL) AS "drug"
+     FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+     WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
+    [id],
+  );
+  const rx: (Row & { rxId: string })[] = isAdmission
+    ? []
+    : await m.query(
+        `SELECT p."id" AS "rxId", d."name" AS "description", it."quantity" AS "qty", d."salePrice" AS "price"
+         FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
+         WHERE p."visitId" = $1 AND p."status" = 'dispensed' AND p."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'} FOR UPDATE OF p`,
+        [id],
+      );
+
+  return {
+    charges: charges.map(toLine),
+    supplies: supplies.map(toLine),
+    rx: rx.map(toLine),
+    async markBilled(invoiceId: string) {
+      await m.query('UPDATE "patient_charges" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [charges.map((r) => r.id), invoiceId]);
+      await m.query('UPDATE "patient_order_lines" SET "invoicedQty" = "dispensedQty" - "returnedQty" WHERE "id" = ANY($1::uuid[])', [supplies.map((r) => r.id)]);
+      await m.query('UPDATE "prescriptions" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [rx.map((r) => r.rxId), invoiceId]);
+    },
+  };
+}

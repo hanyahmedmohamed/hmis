@@ -23,6 +23,8 @@ export default function StockMenu() {
         ['/purchase-requests', 'طلبات الشراء والاعتماد'],
         ['/purchase-orders', 'أوامر التوريد والاستلام واعتماد الحسابات'],
         ['/returns', 'الارتجاع'],
+        ['/consignments', 'استلام ومرتجعات الأمانات'],
+        ['/suggested-purchases', 'طلبات شراء مقترحة'],
         ['/pricing-tiers', 'شرائح تسعير المستلزمات', admin || can('accounts.manage') || can('inventory.manage')],
         ['/supplier-accounts', 'حسابات الموردين والدفعات', admin || can('accounts.manage')],
       ],
@@ -40,6 +42,7 @@ export default function StockMenu() {
         ['/orders-out', 'أوردر مريض — الخارجي'],
         ['/orders-in', 'أوردر مريض — الداخلي'],
         ['/dispense', 'صرف أوردرات المرضى (صيدلية / مخزن)'],
+        ['/patient-returns', 'مرتجعات المرضى الداخلي'],
       ],
     ],
     [

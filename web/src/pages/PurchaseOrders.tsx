@@ -110,11 +110,17 @@ export default function PurchaseOrders() {
 
       <h3>أوامر التوريد</h3>
       {d.orders.map((o) => {
-        const canRecv = o.status !== 'received' && d.receiveStoreIds.includes(o.storeId);
+        const canRecv = o.status !== 'received' && o.status !== 'closed' && d.receiveStoreIds.includes(o.storeId);
         const x = rv(o);
         return (
           <div key={o.id} style={{ border: '1px solid #ccc', borderRadius: 6, padding: 12, marginBottom: 12 }}>
-            <div><b>{o.supplier}</b> ← {o.store} — {new Date(o.createdAt).toLocaleDateString('ar-EG')} — <b>{OSTATUS[o.status] ?? o.status}</b></div>
+            <div><b>{o.supplier}</b> ← {o.store} — {new Date(o.createdAt).toLocaleDateString('ar-EG')} — <b>{o.status === 'closed' ? 'مقفول' : OSTATUS[o.status] ?? o.status}</b></div>
+            {d.canOrder && (o.status === 'sent' || o.status === 'partial') && (
+              <button onClick={async () => {
+                try { await api.patch(`/purchase-orders/${o.id}/close`); location.reload(); }
+                catch { alert('تعذر إغلاق الأمر'); }
+              }}>إغلاق الأمر</button>
+            )}
             <table style={{ width: '100%', textAlign: 'right', marginTop: 6 }}>
               <thead><tr><th>الصنف</th><th>المطلوب</th><th>السعر</th><th>المستلم</th>{canRecv && <><th>استلم الآن</th><th>الدفعة</th><th>الصلاحية</th></>}</tr></thead>
               <tbody>

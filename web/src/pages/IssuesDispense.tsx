@@ -5,7 +5,7 @@ import { api } from '../api';
 interface Store { id: string; name: string; kind?: string }
 interface Req {
   id: string; storeId: string; toStore: string | null; department: string | null;
-  status: string; requestedBy: string; createdAt: string;
+  status: string; approvedBy: string | null; requestedBy: string; createdAt: string;
   lines: { id: string; item: string; qty: number; issuedQty: number }[] | null;
 }
 
@@ -17,6 +17,7 @@ const errMsg = (err: unknown) => {
 export default function IssuesDispense() {
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState('');
+  const [approveIds, setApproveIds] = useState<string[]>([]);
   const [reqs, setReqs] = useState<Req[]>([]);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
@@ -28,6 +29,7 @@ export default function IssuesDispense() {
     api.get('/issues/options').then((r) => {
       const mine = (r.data.stores as Store[]).filter((s) => (r.data.issueStoreIds as string[]).includes(s.id));
       setStores(mine);
+      setApproveIds(r.data.approveStoreIds);
       if (mine.length) setStoreId(mine[0].id);
     }).catch((e) => setMsg(errMsg(e)));
     load();
@@ -41,6 +43,14 @@ export default function IssuesDispense() {
     try {
       await api.post(`/issues/requests/${r.id}/issue`, { lines: body });
       setMsg(r.toStore ? 'تم الصرف، الشحنة في الطريق للمخزن الطالب' : 'تم الصرف');
+      load();
+    } catch (err) { setMsg(errMsg(err)); }
+  }
+
+  async function act(id: string, what: 'approve' | 'close') {
+    try {
+      await api.patch(`/issues/requests/${id}/${what}`);
+      setMsg(what === 'approve' ? 'تم الاعتماد' : 'تم إغلاق الطلب');
       load();
     } catch (err) { setMsg(errMsg(err)); }
   }
@@ -79,6 +89,7 @@ export default function IssuesDispense() {
           <div>
             الطالب: <b>{r.toStore ?? r.department}</b> ({r.requestedBy}) — {new Date(r.createdAt).toLocaleDateString('ar-EG')}
             {r.status === 'partial' && ' — صرف جزئي'}
+            {r.department && !r.approvedBy && ' — مستني اعتماد'}
           </div>
           <table style={{ width: '100%', textAlign: 'right', marginTop: 6 }}>
             <thead><tr><th>الصنف</th><th>المطلوب</th><th>المصروف</th><th>المتبقي</th><th>اصرف الآن</th></tr></thead>
@@ -95,6 +106,8 @@ export default function IssuesDispense() {
             </tbody>
           </table>
           <div style={{ marginTop: 6 }}>
+            {r.department && !r.approvedBy && approveIds.includes(storeId) && <button onClick={() => act(r.id, 'approve')}>اعتماد</button>}{' '}
+            <button onClick={() => act(r.id, 'close')}>إغلاق الطلب</button>{' '}
             <button onClick={() => issue(r, false)}>صرف الكميات المكتوبة</button>{' '}
             <button onClick={() => issue(r, true)}>صرف كل المتبقي</button>{' '}
             {r.status === 'pending' && <button onClick={() => reject(r.id)}>رفض الطلب</button>}

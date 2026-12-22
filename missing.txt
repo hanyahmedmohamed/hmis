@@ -1,0 +1,588 @@
+﻿
+===== api/src/billing/unbilled.ts =====
+import { EntityManager } from 'typeorm';
+import { toCents } from '../common/rules';
+
+export interface BillLine { description: string; quantity: number; unitCents: number }
+type Ref = { admissionId: string } | { visitId: string };
+type Row = { id: string; description: string; qty: number; price: string };
+
+const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price) });
+
+// كل اللي اتحمل على الدخول أو الزيارة: الخدمات، وأدوية ومستلزمات المخزن، وروشتات الزيارة
+// billed = true بيرجع اللي نزل في فاتورة قبل كده (لعرض حساب مريض خرج)
+export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
+  const isAdmission = 'admissionId' in ref;
+  const col = isAdmission ? '"admissionId"' : '"visitId"';
+  const id = isAdmission ? ref.admissionId : ref.visitId;
+
+  // الخارجي الكاش بيتحصل بإيصال، فخدماته مبتنزلش في فاتورة
+  const charges: Row[] = await m.query(
+    `SELECT c."id", c."description", c."qty", c."unitPrice" AS "price" FROM "patient_charges" c
+     LEFT JOIN "companies" co ON co."id" = c."companyId"
+     WHERE c.${col} = $1 AND c."status" = 'unpaid' AND c."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
+       ${isAdmission ? '' : 'AND NOT co."isCash"'}
+     ORDER BY c."createdAt" FOR UPDATE OF c`,
+    [id],
+  );
+  const qty = billed ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty" - l."invoicedQty"';
+  const supplies: (Row & { drug: boolean })[] = await m.query(
+    `SELECT l."id", i."name" AS "description", ${qty} AS "qty", i."salePrice" AS "price", (i."drugId" IS NOT NULL) AS "drug"
+     FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+     WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
+    [id],
+  );
+  const rx: (Row & { rxId: string })[] = isAdmission
+    ? []
+    : await m.query(
+        `SELECT p."id" AS "rxId", d."name" AS "description", it."quantity" AS "qty", d."salePrice" AS "price"
+         FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
+         WHERE p."visitId" = $1 AND p."status" = 'dispensed' AND p."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'} FOR UPDATE OF p`,
+        [id],
+      );
+
+  return {
+    charges: charges.map(toLine),
+    supplies: supplies.map(toLine),
+    rx: rx.map(toLine),
+    async markBilled(invoiceId: string) {
+      await m.query('UPDATE "patient_charges" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [charges.map((r) => r.id), invoiceId]);
+      await m.query('UPDATE "patient_order_lines" SET "invoicedQty" = "dispensedQty" - "returnedQty" WHERE "id" = ANY($1::uuid[])', [supplies.map((r) => r.id)]);
+      await m.query('UPDATE "prescriptions" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [rx.map((r) => r.rxId), invoiceId]);
+    },
+  };
+}
+
+
+===== api/src/inventory/consignments.controller.ts =====
+import { BadRequestException, Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Min, MinLength } from 'class-validator';
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { StockService } from './stock.service';
+
+export class ConsignReceiveDto {
+  @IsUUID() supplierId: string;
+  @IsUUID() storeId: string;
+  @IsUUID() itemId: string;
+  @IsInt() @Min(1) qty: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
+  @IsString() @MinLength(1) docNo: string;
+  @IsOptional() @IsString() batchNumber?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expiryDate?: string;
+}
+export class ConsignReturnDto {
+  @IsUUID() lineId: string;
+  @IsInt() @Min(1) qty: number;
+}
+type U = { user: { email: string; role: string } };
+
+@Controller('consignments')
+@UseGuards(AuthGuard('jwt'))
+export class ConsignmentsController {
+  constructor(private db: DataSource, private stock: StockService) {}
+
+  @Get()
+  async list(@Req() req: U) {
+    const admin = req.user.role === 'admin';
+    const stores = await this.db.query(
+      `SELECT s."id", s."name" FROM "stores" s WHERE s."isActive" AND ($2::boolean OR s."id" IN
+        (SELECT p."storeId" FROM "store_user_permissions" p JOIN "users" u ON u."id" = p."userId" WHERE u."email" = $1)) ORDER BY s."name"`,
+      [req.user.email, admin],
+    );
+    const ids = stores.map((s: { id: string }) => s.id);
+    const [suppliers, items, lines] = await Promise.all([
+      this.db.query('SELECT "id", "name" FROM "inv_suppliers" ORDER BY "name"'),
+      this.db.query('SELECT "id", "name" FROM "inv_items" WHERE "isActive" ORDER BY "name"'),
+      // المتبقي = أرصدة التشغيلة في كل المخازن + اللي في الطريق. المستهلك = المستلم - المرتجع - المتبقي
+      this.db.query(
+        `SELECT c.*, sp."name" AS "supplier", s."name" AS "store", i."name" AS "item",
+           COALESCE((SELECT sum(b."qty") FROM "stock_balances" b WHERE b."itemId" = c."itemId" AND b."batchNumber" = c."batchNumber"), 0)::int
+           + COALESCE((SELECT sum(l."qty") FROM "issue_shipment_lines" l JOIN "issue_shipments" h ON h."id" = l."shipmentId"
+               WHERE h."status" = 'sent' AND l."itemId" = c."itemId" AND l."batchNumber" = c."batchNumber"), 0)::int AS "remaining"
+         FROM "consignment_lines" c JOIN "inv_suppliers" sp ON sp."id" = c."supplierId" JOIN "stores" s ON s."id" = c."storeId" JOIN "inv_items" i ON i."id" = c."itemId"
+         WHERE c."storeId" = ANY($1::uuid[]) ORDER BY c."createdAt" DESC LIMIT 200`,
+        [ids],
+      ),
+    ]);
+    return { stores, suppliers, items, lines };
+  }
+
+  @Post()
+  async receive(@Body() d: ConsignReceiveDto, @Req() req: U) {
+    await this.stock.assertAccess(req.user, d.storeId, 'receive');
+    if (d.expiryDate && d.expiryDate <= new Date().toISOString().slice(0, 10)) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
+    const id = randomUUID();
+    // تشغيلة مميزة عشان نتتبع بضاعة الأمانة وهي بتتحرك
+    const batch = `AM-${id.slice(0, 8)}${d.batchNumber ? '-' + d.batchNumber.trim() : ''}`;
+    await this.db.transaction(async (m) => {
+      await m.query(
+        'INSERT INTO "consignment_lines" ("id", "supplierId", "storeId", "itemId", "batchNumber", "expiryDate", "qty", "unitCost", "docNo", "byUser") VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10)',
+        [id, d.supplierId, d.storeId, d.itemId, batch, d.expiryDate ?? null, d.qty, d.unitCost, d.docNo.trim(), req.user.email],
+      );
+      await this.stock.move(m, { storeId: d.storeId, itemId: d.itemId, qty: d.qty, type: 'consign_in', batchNumber: batch, expiryDate: d.expiryDate ?? null, unitCost: d.unitCost, refType: 'consignment', refId: id, byUser: req.user.email });
+    });
+    return { ok: true };
+  }
+
+  @Post('return')
+  async giveBack(@Body() d: ConsignReturnDto, @Req() req: U) {
+    await this.db.transaction(async (m) => {
+      const [c] = await m.query(`SELECT *, to_char("expiryDate", 'YYYY-MM-DD') AS "exp" FROM "consignment_lines" WHERE "id" = $1 FOR UPDATE`, [d.lineId]);
+      if (!c) throw new BadRequestException('الأمانة مش موجودة');
+      await this.stock.assertAccess(req.user, c.storeId, 'return', m);
+      // لو الرصيد في المخزن ده مش كفاية، move هترفض
+      await this.stock.move(m, { storeId: c.storeId, itemId: c.itemId, qty: -d.qty, type: 'consign_return', batchNumber: c.batchNumber, expiryDate: c.exp, refType: 'consignment', refId: c.id, byUser: req.user.email });
+      await m.query('UPDATE "consignment_lines" SET "returnedQty" = "returnedQty" + $2 WHERE "id" = $1', [c.id, d.qty]);
+    });
+    return { ok: true };
+  }
+}
+
+
+===== api/src/inventory/reprice-charges.ts =====
+import { BadRequestException } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { PricesController } from './prices.controller';
+
+// إعادة تسعير البنود غير المدفوعة بشركة جديدة، وطلبات المعمل والأشعة تظهر أو تتخبى حسب نوعها (كاش أو آجل)
+// البنود المدفوعة بإيصال والملغية مبتتلمسش
+export async function repriceCharges(db: DataSource, m: EntityManager, refId: string, kind: 'outpatient' | 'inpatient', companyId: string, isCash: boolean): Promise<number> {
+  const rows: { id: string; serviceId: string; qty: number; description: string; labOrderId: string | null; radOrderId: string | null }[] = await m.query(
+    `SELECT * FROM "patient_charges" WHERE ("visitId" = $1 OR "admissionId" = $1) AND "status" = 'unpaid' AND "invoiceId" IS NULL ORDER BY "createdAt" FOR UPDATE`,
+    [refId],
+  );
+  const released = !isCash || kind === 'inpatient';
+  const prices = new PricesController(db);
+  for (const r of rows) {
+    let unit: number;
+    try {
+      unit = (await prices.quoteBasket([{ serviceId: r.serviceId, qty: r.qty }], companyId)).lines[0].unitPrice;
+    } catch (e) {
+      throw new BadRequestException(`${r.description}: ${(e as Error).message}`);
+    }
+    for (const [table, id] of [['lab_orders', r.labOrderId], ['radiology_orders', r.radOrderId]] as const) {
+      if (!id) continue;
+      if (!released) {
+        const [o] = await m.query(`SELECT "status", "released" FROM "${table}" WHERE "id" = $1 FOR UPDATE`, [id]);
+        if (o.released && o.status !== 'ordered') throw new BadRequestException(`${r.description}: القسم نفّذ الطلب، مينفعش يرجع كاش`);
+      }
+      await m.query(`UPDATE "${table}" SET "released" = $2 WHERE "id" = $1`, [id, released]);
+    }
+    await m.query('UPDATE "patient_charges" SET "companyId" = $2, "unitPrice" = $3 WHERE "id" = $1', [r.id, companyId, unit]);
+  }
+  return rows.length;
+}
+
+
+===== api/src/inventory/stock-extras.controller.ts =====
+import { BadRequestException, Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { IsInt, IsUUID, Min } from 'class-validator';
+import { DataSource } from 'typeorm';
+import { StockService } from './stock.service';
+
+export class PatientReturnDto {
+  @IsUUID() lineId: string;
+  @IsInt() @Min(1) qty: number;
+}
+
+@Controller('stock-extras')
+@UseGuards(AuthGuard('jwt'))
+export class StockExtrasController {
+  constructor(private db: DataSource, private stock: StockService) {}
+
+  // أصناف وصلت لحد الطلب
+  @Get('suggested')
+  suggested() {
+    return this.db.query('SELECT "id", "name", "unit", "qty", "minQty" FROM "inv_items" WHERE "isActive" AND "minQty" > 0 AND "qty" <= "minQty" ORDER BY "name"');
+  }
+
+  // المنصرف للمرضى المحجوزين ولسه منزلش في فاتورة
+  @Get('returnable')
+  returnable() {
+    return this.db.query(
+      `SELECT l."id", p."fullName", p."mrn", i."name" AS "item", l."dispensedQty" - l."returnedQty" - l."invoicedQty" AS "qty"
+       FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "admissions" a ON a."id" = o."admissionId"
+       JOIN "patients" p ON p."id" = o."patientId" JOIN "inv_items" i ON i."id" = l."itemId"
+       WHERE a."dischargedAt" IS NULL AND l."dispensedQty" - l."returnedQty" - l."invoicedQty" > 0 ORDER BY p."fullName", i."name"`,
+    );
+  }
+
+  // المرتجع بيرجع لنفس المخزن ونفس التشغيلة اللي اتصرف منها
+  @Post('patient-return')
+  patientReturn(@Body() d: PatientReturnDto, @Req() req: { user: { email: string; role: string } }) {
+    return this.db.transaction(async (m) => {
+      // قفل الدخول الأول (نفس ترتيب الصرف والخروج)
+      const [a] = await m.query(
+        `SELECT a."dischargedAt" FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId"
+         JOIN "admissions" a ON a."id" = o."admissionId" WHERE l."id" = $1 FOR UPDATE OF a`,
+        [d.lineId],
+      );
+      if (!a || a.dischargedAt) throw new BadRequestException('المرتجع للمرضى المحجوزين بس');
+      const [l] = await m.query('SELECT * FROM "patient_order_lines" WHERE "id" = $1 FOR UPDATE', [d.lineId]);
+      if (d.qty > l.dispensedQty - l.returnedQty - l.invoicedQty) throw new BadRequestException('الكمية أكبر من اللي ينفع يرتجع');
+
+      const batches: { storeId: string; batchNumber: string; expiryDate: string | null; out: number }[] = await m.query(
+        `SELECT "storeId", "batchNumber", max("expiryDate")::text AS "expiryDate", (-sum("qty"))::int AS "out"
+         FROM "stock_movements" WHERE "refType" = 'patient_order' AND "refId" = $1 AND "itemId" = $2
+         GROUP BY "storeId", "batchNumber" HAVING sum("qty") < 0`,
+        [l.orderId, l.itemId],
+      );
+      let left = d.qty;
+      for (const b of batches) {
+        if (left <= 0) break;
+        await this.stock.assertAccess(req.user, b.storeId, 'issue');
+        const qty = Math.min(left, b.out);
+        await this.stock.move(m, { storeId: b.storeId, itemId: l.itemId, qty, type: 'return_in', batchNumber: b.batchNumber, expiryDate: b.expiryDate, refType: 'patient_order', refId: l.orderId, note: 'مرتجع مريض', byUser: req.user.email });
+        left -= qty;
+      }
+      if (left > 0) throw new BadRequestException('مش لاقي حركة الصرف الأصلية');
+      await m.query('UPDATE "patient_order_lines" SET "returnedQty" = "returnedQty" + $2 WHERE "id" = $1', [d.lineId, d.qty]);
+      return { ok: true };
+    });
+  }
+}
+
+
+===== api/src/migrations/1801008000000-AddChargeInvoicing.ts =====
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+// بنعلّم على اللي نزل في فاتورة عشان ميتحسبش مرتين
+export class AddChargeInvoicing1801008000000 implements MigrationInterface {
+  name = 'AddChargeInvoicing1801008000000';
+
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "patient_charges" ADD COLUMN IF NOT EXISTS "invoiceId" uuid REFERENCES "invoices"("id")');
+    await q.query('ALTER TABLE "patient_order_lines" ADD COLUMN IF NOT EXISTS "invoicedQty" int NOT NULL DEFAULT 0');
+    await q.query('ALTER TABLE "prescriptions" ADD COLUMN IF NOT EXISTS "invoiceId" uuid REFERENCES "invoices"("id")');
+  }
+
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "prescriptions" DROP COLUMN "invoiceId"');
+    await q.query('ALTER TABLE "patient_order_lines" DROP COLUMN "invoicedQty"');
+    await q.query('ALTER TABLE "patient_charges" DROP COLUMN "invoiceId"');
+  }
+}
+
+
+===== api/src/migrations/1801094400000-AddPatientReturns.ts =====
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddPatientReturns1801094400000 implements MigrationInterface {
+  name = 'AddPatientReturns1801094400000';
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "patient_order_lines" ADD COLUMN IF NOT EXISTS "returnedQty" int NOT NULL DEFAULT 0');
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "patient_order_lines" DROP COLUMN "returnedQty"');
+  }
+}
+
+
+===== api/src/migrations/1801180800000-AddConsignments.ts =====
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddConsignments1801180800000 implements MigrationInterface {
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('CREATE TABLE "consignment_lines" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "supplierId" uuid NOT NULL REFERENCES "inv_suppliers"("id"), "storeId" uuid NOT NULL REFERENCES "stores"("id"), "itemId" uuid NOT NULL REFERENCES "inv_items"("id"), "batchNumber" varchar NOT NULL, "expiryDate" date, "qty" int NOT NULL CHECK ("qty" > 0), "returnedQty" int NOT NULL DEFAULT 0, "unitCost" numeric(14,4) NOT NULL, "docNo" varchar NOT NULL, "byUser" varchar NOT NULL, "createdAt" timestamptz NOT NULL DEFAULT now())');
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('DROP TABLE "consignment_lines"');
+  }
+}
+
+
+===== api/src/migrations/1801267200000-AddRequestApproval.ts =====
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class AddRequestApproval1801267200000 implements MigrationInterface {
+  async up(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "issue_requests" ADD COLUMN "approvedBy" varchar');
+    // الطلبات اللي اتصرف منها قبل التعديل تعتبر معتمدة
+    await q.query(`UPDATE "issue_requests" SET "approvedBy" = 'system' WHERE "status" IN ('partial', 'issued')`);
+  }
+  async down(q: QueryRunner): Promise<void> {
+    await q.query('ALTER TABLE "issue_requests" DROP COLUMN "approvedBy"');
+  }
+}
+
+
+===== api/src/patients/change-company.ts =====
+import { BadRequestException } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { fromCents } from '../common/rules';
+import { repriceCharges } from '../inventory/reprice-charges';
+import type { Segment } from '../wards/stay';
+import { dayLines, operationSnapshot } from '../wards/stay-pricing';
+import type { OperationSnapshot } from '../wards/ward.entity';
+
+// تغيير شركة المريض: الزيارات الحالية (منتظرة أو آخر 7 أيام) والدخول المفتوح بيتعاد تسعيرهم
+// الفواتير اللي طلعت والبنود المدفوعة والملغية بتفضل زي ما هي
+export async function changeCompany(db: DataSource, m: EntityManager, patientId: string, companyId: string) {
+  const [co] = await m.query('SELECT "isCash" FROM "companies" WHERE "id" = $1', [companyId]);
+  if (!co) throw new BadRequestException('الشركة مش موجودة');
+  let repriced = 0;
+  let paid = 0;
+
+  const countPaid = async (refId: string) => {
+    const [r] = await m.query(`SELECT count(*)::int AS "n" FROM "patient_charges" WHERE ("visitId" = $1 OR "admissionId" = $1) AND "status" = 'paid'`, [refId]);
+    paid += r.n;
+  };
+
+  const visits: { id: string }[] = await m.query(
+    `SELECT "id" FROM "visits" WHERE "patientId" = $1 AND ("status" = 'waiting' OR "createdAt" > now() - interval '7 days') FOR UPDATE`,
+    [patientId],
+  );
+  for (const v of visits) {
+    repriced += await repriceCharges(db, m, v.id, 'outpatient', companyId, co.isCash);
+    await countPaid(v.id);
+    await m.query('UPDATE "visits" SET "companyId" = $2 WHERE "id" = $1', [v.id, companyId]);
+  }
+
+  const [a]: { id: string; bedId: string; segments: Segment[] | null; operation: OperationSnapshot | null }[] = await m.query(
+    'SELECT "id", "bedId", "segments", "operation" FROM "admissions" WHERE "patientId" = $1 AND "dischargedAt" IS NULL FOR UPDATE',
+    [patientId],
+  );
+  if (a) {
+    repriced += await repriceCharges(db, m, a.id, 'inpatient', companyId, co.isCash);
+    await countPaid(a.id);
+
+    const segments: Segment[] = [];
+    for (const [i, s] of (a.segments ?? []).entries()) {
+      // آخر فترة هي سرير المريض الحالي. الفترات القديمة اللي قبلها مفيهاش bedId فبنعرف السرير من اسمه،
+      // والدخول المنقول من النظام القديم متسجل باسم "سرير رقم" بس
+      let bedId: string | undefined = i === a.segments!.length - 1 ? a.bedId : s.bedId;
+      if (!bedId) {
+        const found: { id: string }[] = await m.query(
+          `SELECT b."id" FROM "beds" b JOIN "rooms" r ON r."id" = b."roomId" JOIN "floors" f ON f."id" = r."floorId"
+           WHERE f."name" || ' / ' || r."name" || ' / سرير ' || b."number" = $1 OR 'سرير ' || b."number" = $1`,
+          [s.label],
+        );
+        // لو الرقم متكرر في أكتر من غرفة منخمنش
+        if (found.length === 1) bedId = found[0].id;
+      }
+      if (!bedId) throw new BadRequestException(`مش قادر أحدد سرير فترة إقامة قديمة: ${s.label}`);
+      segments.push({ from: s.from, ...(await dayLines(db, bedId, companyId, null)) });
+    }
+    const operation = a.operation ? await operationSnapshot(db, a.operation.serviceId, companyId, null) : null;
+    const daily = segments.at(-1)?.lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+
+    await m.query(
+      `UPDATE "admissions" SET "companyId" = $2, "listId" = NULL, "segments" = $3::jsonb, "operation" = $4::jsonb,
+         "dailyRate" = COALESCE($5::numeric, "dailyRate") WHERE "id" = $1`,
+      [a.id, companyId, a.segments ? JSON.stringify(segments) : null, operation ? JSON.stringify(operation) : null, daily === undefined ? null : fromCents(daily)],
+    );
+  }
+  return { repriced, paid, admission: !!a };
+}
+
+
+===== api/src/wards/stay-pricing.ts =====
+// تسعير الإقامة والعمليات: بيستخدمه الدخول والتحويل وتغيير شركة المريض
+import { BadRequestException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { toCents } from '../common/rules';
+import { effectivePrices } from '../inventory/list-pricing';
+import { PricesController } from '../inventory/prices.controller';
+import { DayLine } from './stay';
+import { OperationSnapshot } from './ward.entity';
+
+// بنود اليوم الواحد: سعر الإقامة + خدمات النوع + سطر الخدمة الطبية
+export async function dayLines(db: DataSource, bedId: string, companyId: string | null, listId: string | null): Promise<{ label: string; bedId: string; lines: DayLine[] }> {
+  const [room] = await db.query(
+    `SELECT b."number", r."name" AS "room", f."name" AS "floor", t."id" AS "typeId", t."name" AS "type", t."serviceId"
+     FROM "beds" b JOIN "rooms" r ON r."id" = b."roomId" JOIN "floors" f ON f."id" = r."floorId"
+     JOIN "accommodation_types" t ON t."id" = r."typeId" WHERE b."id" = $1`,
+    [bedId],
+  );
+  if (!room) throw new BadRequestException('السرير مش مربوط بغرفة ونوع إقامة');
+  const extra: { serviceId: string; qty: number }[] = await db.query('SELECT "serviceId", "qty" FROM "accommodation_services" WHERE "typeId" = $1', [room.typeId]);
+  const items = [{ serviceId: room.serviceId as string, qty: 1 }, ...extra];
+  const ids = items.map((i) => i.serviceId);
+  const names = new Map<string, string>(
+    (await db.query('SELECT "id", "name" FROM "price_list" WHERE "id" = ANY($1::uuid[])', [ids])).map((r: { id: string; name: string }) => [r.id, r.name]),
+  );
+
+  // لو فيه خدمة من غير سعر نقول اسمها بدل ما تنزل بصفر
+  const [list] = companyId
+    ? await db.query('SELECT "listId" AS "id" FROM "companies" WHERE "id" = $1', [companyId])
+    : await db.query('SELECT "id" FROM "price_lists" WHERE CASE WHEN $1::uuid IS NULL THEN "isDefault" ELSE "id" = $1::uuid END', [listId]);
+  if (!list) throw new BadRequestException('الشركة أو قايمة الأسعار مش موجودة');
+  const priced = await effectivePrices(db, list.id);
+  const special: { serviceId: string }[] = companyId
+    ? await db.query('SELECT "serviceId" FROM "company_service_prices" WHERE "companyId" = $1', [companyId])
+    : [];
+  const missing = ids.filter((id) => !priced.has(id) && !special.some((s) => s.serviceId === id));
+  if (missing.length) throw new BadRequestException(`خدمات مش مسعّرة في قايمة الأسعار: ${missing.map((id) => names.get(id)).join('، ')}`);
+
+  const quote = await new PricesController(db).quoteBasket(items, companyId ?? undefined, list.id);
+  const lines: DayLine[] = [
+    ...quote.lines.map((l) => ({ name: names.get(l.serviceId)!, qty: l.qty, unitCents: toCents(l.unitPrice) })),
+    ...quote.feeLines.map((f) => ({ name: `خدمة طبية ${f.category}`, qty: 1, unitCents: toCents(f.amount) })),
+  ];
+  return { label: `${room.floor} / ${room.room} / سرير ${room.number}`, bedId, lines };
+}
+
+// سعر العملية من قايمة المريض مع حدودها
+export async function operationSnapshot(db: DataSource, serviceId: string, companyId: string | null, listId: string | null): Promise<OperationSnapshot> {
+  const [op] = await db.query(
+    'SELECT o.*, s."name" FROM "operation_packages" o JOIN "price_list" s ON s."id" = o."serviceId" WHERE o."serviceId" = $1',
+    [serviceId],
+  );
+  if (!op) throw new BadRequestException('العملية مش متظبطة');
+  const [list] = companyId
+    ? await db.query('SELECT "listId" AS "id" FROM "companies" WHERE "id" = $1', [companyId])
+    : await db.query('SELECT "id" FROM "price_lists" WHERE CASE WHEN $1::uuid IS NULL THEN "isDefault" ELSE "id" = $1::uuid END', [listId]);
+  if (!list) throw new BadRequestException('الشركة أو قايمة الأسعار مش موجودة');
+  const special = companyId
+    ? await db.query('SELECT 1 FROM "company_service_prices" WHERE "companyId" = $1 AND "serviceId" = $2', [companyId, serviceId])
+    : [];
+  if (!special.length && !(await effectivePrices(db, list.id)).has(serviceId)) {
+    throw new BadRequestException(`العملية مش مسعّرة في قايمة الأسعار: ${op.name}`);
+  }
+  const quote = await new PricesController(db).quoteBasket([{ serviceId, qty: 1 }], companyId ?? undefined, list.id);
+  const priceCents = [...quote.lines.map((l) => toCents(l.unitPrice)), ...quote.feeLines.map((f) => toCents(f.amount))].reduce((a, b) => a + b, 0);
+  return { serviceId, name: op.name, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
+}
+
+
+===== web/src/pages/Consignments.tsx =====
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+
+type Opt = { id: string; name: string };
+type Line = { id: string; docNo: string; supplier: string; store: string; item: string; qty: number; returnedQty: number; remaining: number; unitCost: string };
+type Data = { stores: Opt[]; suppliers: Opt[]; items: Opt[]; lines: Line[] };
+const empty = { supplierId: '', storeId: '', itemId: '', qty: '', unitCost: '', docNo: '', batchNumber: '', expiryDate: '' };
+const errMsg = (e: unknown) => String((e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'حصل خطأ');
+
+export default function Consignments() {
+  const [data, setData] = useState<Data>({ stores: [], suppliers: [], items: [], lines: [] });
+  const [f, setF] = useState(empty);
+  const [back, setBack] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState('');
+  const load = () => { api.get('/consignments').then((r) => setData(r.data)).catch((e) => setMsg(errMsg(e))); };
+  useEffect(load, []);
+  const send = async (url: string, body: object, done: () => void) => {
+    try { await api.post(url, body); setMsg('تم'); done(); load(); } catch (e) { setMsg(errMsg(e)); }
+  };
+  const select = (k: 'supplierId' | 'storeId' | 'itemId', label: string, list: Opt[]) => (
+    <select value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}>
+      <option value="">{label}</option>
+      {list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select>
+  );
+  const input = (k: 'qty' | 'unitCost' | 'docNo' | 'batchNumber' | 'expiryDate', label: string, type = 'text') => (
+    <label>{label} <input type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+  );
+  return (
+    <div className="page" dir="rtl">
+      <header className="page-top"><h1>الأمانات (استلام ومرتجعات)</h1><Link to="/stock">المخازن</Link></header>
+      {msg && <p>{msg}</p>}
+      <h3>استلام أمانة</h3>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {select('supplierId', 'المورد', data.suppliers)}
+        {select('storeId', 'المخزن', data.stores)}
+        {select('itemId', 'الصنف', data.items)}
+        {input('docNo', 'رقم الإذن')}
+        {input('qty', 'الكمية', 'number')}
+        {input('unitCost', 'سعر الوحدة', 'number')}
+        {input('batchNumber', 'التشغيلة')}
+        {input('expiryDate', 'الصلاحية', 'date')}
+        <button disabled={!f.supplierId || !f.storeId || !f.itemId || !f.docNo || !f.qty || !f.unitCost}
+          onClick={() => send('/consignments', { ...f, qty: Number(f.qty), unitCost: Number(f.unitCost), batchNumber: f.batchNumber || undefined, expiryDate: f.expiryDate || undefined }, () => setF(empty))}>استلام</button>
+      </div>
+      <h3>الأمانات الحالية</h3>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%' }}>
+          <thead><tr><th>الإذن</th><th>المورد</th><th>المخزن</th><th>الصنف</th><th>مستلم</th><th>مرتجع</th><th>متبقي</th><th>مستهلك</th><th>قيمة المستهلك</th><th>ارتجاع للمورد</th></tr></thead>
+          <tbody>
+            {data.lines.map((l) => {
+              const used = l.qty - l.returnedQty - l.remaining;
+              return (
+                <tr key={l.id}>
+                  <td>{l.docNo}</td><td>{l.supplier}</td><td>{l.store}</td><td>{l.item}</td><td>{l.qty}</td><td>{l.returnedQty}</td><td>{l.remaining}</td><td>{used}</td>
+                  <td>{(used * Number(l.unitCost)).toFixed(2)}</td>
+                  <td>
+                    <input type="number" min={1} value={back[l.id] ?? ''} onChange={(e) => setBack({ ...back, [l.id]: e.target.value })} style={{ width: 70 }} />
+                    <button disabled={!back[l.id]} onClick={() => send('/consignments/return', { lineId: l.id, qty: Number(back[l.id]) }, () => setBack({}))}>ارتجاع</button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+===== web/src/pages/StockExtras.tsx =====
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+
+interface Row { id: string; qty: number; item?: string; fullName?: string; mrn?: string; name?: string; unit?: string; minQty?: number }
+const errMsg = (e: unknown) => String((e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'حصل خطأ');
+
+function Page({ title, url, children }: { title: string; url: string; children: (rows: Row[], reload: () => void, say: (m: string) => void) => React.ReactNode }) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [msg, setMsg] = useState('');
+  const load = () => { api.get(url).then((r) => setRows(r.data)).catch((e) => setMsg(errMsg(e))); };
+  useEffect(load, [url]);
+  return (
+    <div className="page" dir="rtl">
+      <header className="page-top"><h1>{title}</h1><Link to="/stock">المخازن</Link></header>
+      {msg && <p>{msg}</p>}
+      {rows.length === 0 ? <p>مفيش بيانات</p> : children(rows, load, setMsg)}
+    </div>
+  );
+}
+
+export function PatientReturns() {
+  const [qty, setQty] = useState<Record<string, number>>({});
+  return (
+    <Page title="مرتجعات المرضى الداخلي" url="/stock-extras/returnable">
+      {(rows, reload, say) => (
+        <table style={{ width: '100%' }}>
+          <thead><tr><th>المريض</th><th>الصنف</th><th>ينفع يرتجع</th><th>الكمية</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{r.fullName} ({r.mrn})</td><td>{r.item}</td><td>{r.qty}</td>
+                <td><input type="number" min={1} max={r.qty} value={qty[r.id] ?? ''} onChange={(e) => setQty({ ...qty, [r.id]: Number(e.target.value) })} style={{ width: 70 }} /></td>
+                <td><button disabled={!qty[r.id]} onClick={async () => {
+                  try {
+                    await api.post('/stock-extras/patient-return', { lineId: r.id, qty: qty[r.id] });
+                    say('تم الارتجاع'); setQty({}); reload();
+                  } catch (e) { say(errMsg(e)); }
+                }}>ارتجاع</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Page>
+  );
+}
+
+export function SuggestedPurchases() {
+  return (
+    <Page title="طلبات شراء مقترحة" url="/stock-extras/suggested">
+      {(rows) => (
+        <>
+          <p>الأصناف اللي رصيدها الكلي وصل لحد الطلب. اعمل الطلب من <Link to="/purchase-requests">طلبات الشراء</Link>.</p>
+          <table style={{ width: '100%' }}>
+            <thead><tr><th>الصنف</th><th>الوحدة</th><th>الرصيد</th><th>حد الطلب</th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.unit}</td><td>{r.qty}</td><td>{r.minQty}</td></tr>)}</tbody>
+          </table>
+        </>
+      )}
+    </Page>
+  );
+}
+

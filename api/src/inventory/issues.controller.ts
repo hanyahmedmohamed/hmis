@@ -53,6 +53,7 @@ export class IssuesController {
       requestStoreIds: has('request'),
       issueStoreIds: has('issue'),
       receiveStoreIds: has('receive'),
+      approveStoreIds: has('approve'),
       myDepartment: dep ?? null,
       departments: admin ? departments : dep ? [dep] : [],
     };
@@ -113,6 +114,27 @@ export class IssuesController {
     return { ok: true };
   }
 
+  @Patch('requests/:id/approve')
+  async approve(@Param('id', ParseUUIDPipe) id: string, @Req() req: U) {
+    const [r] = await this.db.query('SELECT "storeId" FROM "issue_requests" WHERE "id" = $1', [id]);
+    if (!r) throw new BadRequestException('الطلب مش موجود');
+    await this.stock.assertAccess(req.user, r.storeId, 'approve');
+    const rows = await this.db.query(`WITH u AS (UPDATE "issue_requests" SET "approvedBy" = $2 WHERE "id" = $1 AND "status" = 'pending' AND "departmentId" IS NOT NULL AND "approvedBy" IS NULL RETURNING "id") SELECT "id" FROM u`, [id, req.user.email]);
+    if (!rows.length) throw new BadRequestException('الطلب مش مستني اعتماد');
+    return { ok: true };
+  }
+
+  // إغلاق: المتبقي مش هيتصرف. الشحنات اللي في الطريق تتستلم عادي
+  @Patch('requests/:id/close')
+  async close(@Param('id', ParseUUIDPipe) id: string, @Req() req: U) {
+    const [r] = await this.db.query('SELECT "storeId" FROM "issue_requests" WHERE "id" = $1', [id]);
+    if (!r) throw new BadRequestException('الطلب مش موجود');
+    await this.stock.assertAccess(req.user, r.storeId, 'issue');
+    const rows = await this.db.query(`WITH u AS (UPDATE "issue_requests" SET "status" = 'closed', "decidedBy" = $2 WHERE "id" = $1 AND "status" IN ('pending', 'partial') RETURNING "id") SELECT "id" FROM u`, [id, req.user.email]);
+    if (!rows.length) throw new BadRequestException('الطلب مش مفتوح');
+    return { ok: true };
+  }
+
   // صرف جزئي: lines = الكمية اللي هتتصرف لكل سطر دلوقتي
   @Post('requests/:id/issue')
   async issue(@Param('id', ParseUUIDPipe) id: string, @Body() d: DoIssueDto, @Req() req: U) {
@@ -121,6 +143,7 @@ export class IssuesController {
       if (!r) throw new BadRequestException('الطلب مش موجود');
       if (r.status !== 'pending' && r.status !== 'partial') throw new BadRequestException('الطلب ده مش مستني صرف');
       await this.stock.assertAccess(req.user, r.storeId, 'issue', m);
+      if (r.departmentId && !r.approvedBy) throw new BadRequestException('طلب الإدارة لازم يتعتمد الأول');
       await this.doIssue(m, r, d.lines, req.user.email);
     });
     return { ok: true };
@@ -165,7 +188,7 @@ export class IssuesController {
   private async refreshStatus(m: EntityManager, requestId: string, by: string) {
     const [c] = await m.query('SELECT bool_and("issuedQty" >= "qty") AS "done", bool_or("issuedQty" > 0) AS "any" FROM "issue_request_lines" WHERE "requestId" = $1', [requestId]);
     const status = !c.any ? 'pending' : c.done ? 'issued' : 'partial';
-    await m.query('UPDATE "issue_requests" SET "status" = $2, "decidedBy" = $3 WHERE "id" = $1', [requestId, status, by]);
+    await m.query(`UPDATE "issue_requests" SET "status" = $2, "decidedBy" = $3 WHERE "id" = $1 AND "status" <> 'closed'`, [requestId, status, by]);
   }
 
   private async doIssue(m: EntityManager, r: Req_, only: { lineId: string; qty: number }[], by: string) {

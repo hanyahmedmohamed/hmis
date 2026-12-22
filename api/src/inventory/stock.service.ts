@@ -38,11 +38,20 @@ export class StockService {
     if (!Number.isInteger(l.qty) || l.qty === 0) throw new BadRequestException('الكمية غلط');
     const batch = l.batchNumber ?? '';
     try {
-      await m.query(
-        `INSERT INTO "stock_balances" ("storeId", "itemId", "batchNumber", "expiryDate", "qty") VALUES ($1, $2, $3, $4::date, $5)
-         ON CONFLICT ("storeId", "itemId", "batchNumber") DO UPDATE SET "qty" = "stock_balances"."qty" + $5, "expiryDate" = COALESCE("stock_balances"."expiryDate", $4::date)`,
-        [l.storeId, l.itemId, batch, l.expiryDate ?? null, l.qty],
-      );
+      if (l.qty > 0) {
+        await m.query(
+          `INSERT INTO "stock_balances" ("storeId", "itemId", "batchNumber", "expiryDate", "qty") VALUES ($1, $2, $3, $4::date, $5)
+           ON CONFLICT ("storeId", "itemId", "batchNumber") DO UPDATE SET "qty" = "stock_balances"."qty" + $5, "expiryDate" = COALESCE("stock_balances"."expiryDate", $4::date)`,
+          [l.storeId, l.itemId, batch, l.expiryDate ?? null, l.qty],
+        );
+      } else {
+        // الصرف لازم UPDATE: Postgres بيطبق CHECK (qty >= 0) على صف الـ INSERT السالب قبل ON CONFLICT
+        const done = await m.query(
+          `WITH u AS (UPDATE "stock_balances" SET "qty" = "qty" + $4 WHERE "storeId" = $1 AND "itemId" = $2 AND "batchNumber" = $3 RETURNING 1) SELECT * FROM u`,
+          [l.storeId, l.itemId, batch, l.qty],
+        );
+        if (!done.length) throw new BadRequestException('الرصيد مش كفاية');
+      }
     } catch (e) {
       if ((e as { code?: string }).code === '23514') throw new BadRequestException('الرصيد مش كفاية');
       throw e;

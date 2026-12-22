@@ -13,6 +13,7 @@ import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { Permission } from '../users/permission.enum';
 import { StockService } from './stock.service';
+import { ConsignmentsController } from './consignments.controller';
 import { StoresController } from './stores.controller';
 import { TransfersController } from './transfers.controller';
 import { ItemsController } from './items.controller';
@@ -26,6 +27,7 @@ import { AdjustmentsController } from './adjustments.controller';
 import { SupplierAccountsController } from './supplier-accounts.controller';  
 import { PatientOrdersController } from './patient-orders.controller';
 import { ChargesController } from './charges.controller';
+import { StockExtrasController } from './stock-extras.controller';
 
 export class ItemDto {
   @IsString() @MinLength(2) name: string;
@@ -104,7 +106,7 @@ export class InventoryController {
 }
 
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, StockExtrasController, ConsignmentsController],
 
   providers: [StockService],
   exports: [StockService],
