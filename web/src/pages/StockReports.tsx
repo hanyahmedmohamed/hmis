@@ -7,7 +7,7 @@ type Tab = 'card' | 'balances' | 'expiry' | 'consumption';
 type Row = Record<string, string | number | boolean | null>;
 
 const TYPE: Record<string, string> = {
-  opening: 'رصيد افتتاحي', receipt: 'استلام', issue: 'صرف', transfer_in: 'تحويل وارد', transfer_out: 'تحويل صادر',
+  opening: 'رصيد افتتاحي', custody_out: 'تسليم عهدة', custody_return: 'ارتجاع عهدة', receipt: 'استلام', issue: 'صرف', transfer_in: 'تحويل وارد', transfer_out: 'تحويل صادر',
   return_in: 'مرتجع وارد', return_out: 'مرتجع لمورد', adjust: 'تسوية',
 };
 const errMsg = (err: unknown) => {

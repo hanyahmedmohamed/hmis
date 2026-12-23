@@ -1,4 +1,4 @@
-﻿import { ListBaseController } from './list-base.controller';
+import { ListBaseController } from './list-base.controller';
 import { NamesController } from './names.controller';
 import { ListRulesController } from './list-rules.controller';
 import { CategoriesController } from './categories.controller';
@@ -21,6 +21,8 @@ import { IssuesController } from './issues.controller';
 import { PurchaseRequestsController } from './purchase-requests.controller';
 import { PricingTiersController } from './pricing-tiers.controller';
 import { PurchaseOrdersController } from './purchase-orders.controller';
+import { GoodsVoucherController } from './goods-voucher.controller';
+import { SuppliersController } from './suppliers.controller';
 import { ReturnsController } from './returns.controller';
 import { StockReportsController } from './stock-reports.controller';
 import { AdjustmentsController } from './adjustments.controller';
@@ -28,6 +30,7 @@ import { SupplierAccountsController } from './supplier-accounts.controller';
 import { PatientOrdersController } from './patient-orders.controller';
 import { ChargesController } from './charges.controller';
 import { StockExtrasController } from './stock-extras.controller';
+import { CustodyController } from './custody.controller';
 
 export class ItemDto {
   @IsString() @MinLength(2) name: string;
@@ -106,7 +109,7 @@ export class InventoryController {
 }
 
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, StockExtrasController, ConsignmentsController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
 
   providers: [StockService],
   exports: [StockService],

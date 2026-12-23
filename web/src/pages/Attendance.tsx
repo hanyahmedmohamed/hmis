@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import AttendanceImport from './AttendanceImport';
 
 interface Employee {
   id: string;
@@ -143,6 +144,7 @@ export default function Attendance() {
       </header>
 
       <main style={{ padding: 24, display: 'grid', gap: 24 }}>
+        {canEdit && <AttendanceImport onDone={load} />}
         {canRecord && (
           <section style={{ background: 'white', padding: 20, borderRadius: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <select style={{ ...input, minWidth: 220 }} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>

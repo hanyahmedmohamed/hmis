@@ -8,10 +8,11 @@ import { Attendance } from './attendance.entity';
 import { AttendanceService } from './attendance.service';
 import { PayrollController } from './payroll.controller';
 import { ReportController } from './report.controller';
+import { ImportController } from './import.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Attendance, Employee]), EmployeesModule],
-  controllers: [AttendanceController, ReportController, PayrollController, LeavesController],
+  controllers: [AttendanceController, ReportController, PayrollController, LeavesController, ImportController],
   providers: [AttendanceService, ReportController],
 })
 export class AttendanceModule {}

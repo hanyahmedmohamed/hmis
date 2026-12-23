@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 
-interface Item { id: string; code: string | null; name: string; unit: string; minQty: number; qty: number; avgCost: string; category: string | null }
+type Item = Record<string, string | number | boolean | null> & { id: string; code: string | null; name: string; unit: string; minQty: number; qty: number; avgCost: string; category: string | null };
+
+const NUMS = ['minQty', 'conversionFactor', 'barcodeCopies'];
+const UNITS = ['كيلو', 'جرام', 'لتر', 'علبة', 'شريط', 'قرص', 'أمبول', 'فيال', 'زجاجة', 'كرتونة', 'قطعة'];
+const YES_NO: [string, string][] = [['true', 'نعم'], ['false', 'لا']];
 interface Cat { id: string; name: string }
 interface Store { id: string; name: string }
 
@@ -22,9 +26,13 @@ export default function Items() {
   const [cats, setCats] = useState<Cat[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [msg, setMsg] = useState('');
+  const [editing, setEditing] = useState<Item | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [opts, setOpts] = useState<{ financial: string[]; suppliers: Cat[] }>({ financial: [], suppliers: [] });
 
   const load = () => {
-    api.get('/items').then((r) => setItems(r.data)).catch((e) => setMsg(errMsg(e)));
+    api.get('/items/form-options').then((r) => setOpts(r.data)).catch((e) => setMsg(errMsg(e)));
+    api.get('/items', { params: { all: 1 } }).then((r) => setItems(r.data)).catch((e) => setMsg(errMsg(e)));
     api.get('/items/categories').then((r) => setCats(r.data)).catch(() => undefined);
     api.get('/stores').then((r) => setStores(r.data)).catch(() => undefined);
   };
@@ -41,6 +49,42 @@ export default function Items() {
     } catch (err) { setMsg(errMsg(err)); }
   }
 
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const body: Record<string, string | number | boolean> = {};
+    new FormData(e.currentTarget).forEach((v, k) => {
+      if (v === '') return;
+      body[k] = v === 'true' ? true : v === 'false' ? false : NUMS.includes(k) ? Number(v) : String(v);
+    });
+    try {
+      if (editing) await api.put(`/items/${editing.id}`, body);
+      else await api.post('/items', body);
+      setMsg('تم الحفظ');
+      setEditing(null);
+      setFormKey((k) => k + 1);
+      load();
+    } catch (err) { setMsg(errMsg(err)); }
+  }
+
+  const val = (name: string, fallback = '') => String(editing?.[name] ?? fallback);
+  const field = (label: string, control: ReactNode, required = false) => (
+    <label style={{ display: 'grid', gap: 4 }}>
+      <span>{label}{required && <b style={{ color: '#dc2626' }}> *</b>}</span>
+      {control}
+    </label>
+  );
+  const text = (name: string, label: string, required = false, extra: InputHTMLAttributes<HTMLInputElement> = {}) =>
+    field(label, <input name={name} defaultValue={val(name)} required={required} {...extra} />, required);
+  const select = (name: string, label: string, list: [string, string][], required = false, fallback = '') =>
+    field(label, (
+      <select name={name} defaultValue={val(name, fallback)} required={required} key={`${name}-${list.length}`}>
+        <option value="">اختار</option>
+        {list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    ), required);
+  const area = (name: string, label: string) => field(label, <textarea name={name} rows={2} defaultValue={val(name)} />);
+  const active = items.filter((i) => i.isActive);
+
   return (
     <div className="page" dir="rtl">
       <header className="page-top">
@@ -49,26 +93,52 @@ export default function Items() {
       </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
+      <p><Link to="/items-import">استيراد أصناف من إكسل</Link></p>
+
       <h3>تصنيف جديد</h3>
       <form onSubmit={(e) => send(e, '/items/categories')}>
         <input name="name" placeholder="اسم التصنيف" required />
         <button>إضافة</button>
       </form>
 
-      <h3>صنف جديد</h3>
-      <form onSubmit={(e) => send(e, '/items')}>
-        <input name="code" placeholder="الكود" />
-        <input name="name" placeholder="اسم الصنف" required />
-        <input name="unit" placeholder="الوحدة" required />
-        <input name="minQty" type="number" min={0} placeholder="حد الطلب" required />
-        <select name="categoryId"><option value="">التصنيف</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <button>إضافة</button>
+      <h3>{editing ? `تعديل: ${editing.name}` : 'صنف جديد'}</h3>
+      <form key={`${editing?.id ?? 'new'}-${formKey}`} onSubmit={save}
+        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+        {text('nameEn', 'الاسم بالإنجليزية', true, { dir: 'ltr' })}
+        {text('name', 'الاسم بالعربية', true)}
+        {text('barcode', 'الباركود')}
+        {select('financialCategory', 'التصنيف المالي', opts.financial.map((c) => [c, c]), true)}
+        {select('categoryId', 'التصنيف', cats.map((c) => [c.id, c.name]), true)}
+        {text('pricingCategory', 'تصنيف التسعير')}
+        {select('excluded', 'مستثني', YES_NO, false, 'false')}
+        {text('code', 'الكود', true, { dir: 'ltr' })}
+        {select('hasExpiry', 'هل له تاريخ انتهاء صلاحية', YES_NO, true)}
+        {select('isStock', 'هل هو صنف جردي', YES_NO, true)}
+        {select('isPrescription', 'هل هو وصفة طبية', YES_NO, true)}
+        {select('isActive', 'نشط', YES_NO, true, 'true')}
+        {text('manufacturer', 'المُصنع')}
+        {select('supplierId', 'المورد', opts.suppliers.map((c) => [c.id, c.name]))}
+        {text('bigUnit', 'الوحدة الكبرى', true, { list: 'units' })}
+        {text('unit', 'الوحدة الصغرى', true, { list: 'units' })}
+        {text('conversionFactor', 'معامل التحويل', true, { type: 'number', min: 1, defaultValue: val('conversionFactor', '1') })}
+        {select('itemType', 'النوع', [['drug', 'دواء'], ['supply', 'مستلزم'], ['other', 'صنف آخر']], true)}
+        {text('minQty', 'حد الطلب', false, { type: 'number', min: 0 })}
+        {select('printBarcode', 'طباعة الباركود أثناء الاستلام', YES_NO, false, 'false')}
+        {text('barcodeCopies', 'عدد نسخ الباركود', false, { type: 'number', min: 0 })}
+        {area('description', 'الوصف')}
+        {area('notes', 'ملاحظات')}
+        {area('sideEffects', 'الآثار الجانبية')}
+        <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <button>{editing ? 'حفظ التعديل' : 'إضافة'}</button>
+          {editing && <button type="button" onClick={() => setEditing(null)}>إلغاء</button>}
+        </div>
       </form>
 
       <h3>إضافة رصيد لمخزن</h3>
       <form onSubmit={(e) => send(e, '/items/add-stock')}>
         <select name="storeId" required><option value="">المخزن</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <select name="itemId" required><option value="">الصنف</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
+        <select name="itemId" required><option value="">الصنف</option>{active.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         <input name="qty" type="number" min={1} placeholder="الكمية" required />
         <input name="unitCost" type="number" min={0} step="0.01" placeholder="التكلفة" required />
         <input name="batchNumber" placeholder="رقم الدفعة" />
@@ -78,11 +148,12 @@ export default function Items() {
 
       <h3>كل الأصناف</h3>
       <table style={{ width: '100%', textAlign: 'right' }}>
-        <thead><tr><th>الكود</th><th>الصنف</th><th>التصنيف</th><th>الوحدة</th><th>الرصيد الكلي</th><th>حد الطلب</th><th>متوسط التكلفة</th></tr></thead>
+        <thead><tr><th>الكود</th><th>الصنف</th><th>التصنيف</th><th>الوحدة</th><th>الرصيد الكلي</th><th>حد الطلب</th><th>متوسط التكلفة</th><th></th></tr></thead>
         <tbody>
           {items.map((i) => (
             <tr key={i.id} style={{ color: i.qty <= i.minQty ? '#dc2626' : undefined }}>
               <td>{i.code}</td><td>{i.name}</td><td>{i.category}</td><td>{i.unit}</td><td>{i.qty}</td><td>{i.minQty}</td><td>{i.avgCost}</td>
+              <td><button onClick={() => { setEditing(i); window.scrollTo(0, 0); }}>تعديل</button></td>
             </tr>
           ))}
         </tbody>

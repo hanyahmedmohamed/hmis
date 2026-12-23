@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import { printStatement } from '../printStatement';
 
 interface Enc { id: string; fullName: string; mrn: string; at: string; complaint?: string; companyId: string | null; companyName: string | null; listName: string | null; isCash: boolean }
 interface Svc { id: string; name: string; category: string }
@@ -79,6 +80,22 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
     } catch (e) { setMsg(errMsg(e)); }
   }
 
+  const [gone, setGone] = useState<{ id: string; fullName: string; mrn: string; at: string }[]>([]);
+  const [goneId, setGoneId] = useState('');
+  useEffect(() => {
+    setGoneId('');
+    if (kind === 'inpatient' && canPay) api.get('/charges/discharged').then((r) => setGone(r.data)).catch((e) => setMsg(errMsg(e)));
+  }, [kind, canPay]);
+
+  async function print(detailed: boolean, id = refId) {
+    // النافذة بتتفتح قبل الطلب عشان المتصفح ميمنعهاش
+    const win = window.open('', '_blank', 'width=900,height=900');
+    if (!win) return setMsg('اسمح بالنوافذ المنبثقة عشان تطبع');
+    try {
+      printStatement(win, (await api.get(kind === 'inpatient' ? `/admissions/${id}/statement` : `/charges/visit/${id}/statement`)).data, detailed);
+    } catch (e) { win.close(); setMsg(errMsg(e)); }
+  }
+
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const selTotal = sum(charges.filter((c) => sel.includes(c.id)));
 
@@ -153,8 +170,21 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
             <button onClick={pay} disabled={!sel.length} style={{ padding: 10 }}>تحصيل المحدد ({money(selTotal)}) وإصدار إيصال</button>
           )}
           {canPay && kind === 'outpatient' && <button onClick={makeInvoice} style={{ padding: 10, marginRight: 8 }}>إصدار فاتورة</button>}
+          {canPay && <button onClick={() => print(false)} style={{ padding: 10, marginRight: 8 }}>طباعة إجمالي</button>}
+          {canPay && <button onClick={() => print(true)} style={{ padding: 10, marginRight: 8 }}>طباعة تفصيلي</button>}
           {kind === 'inpatient' && <p style={{ color: '#6b7280' }}>الخدمات دي بتنزل في فاتورة الخروج.</p>}
         </>
+      )}
+      {kind === 'inpatient' && canPay && (
+        <div style={{ marginTop: 24 }}>
+          <h3>طباعة فاتورة مريض خرج</h3>
+          <select value={goneId} onChange={(e) => setGoneId(e.target.value)} style={{ padding: 8, minWidth: 320 }}>
+            <option value="">اختار المريض</option>
+            {gone.map((g) => <option key={g.id} value={g.id}>{g.fullName} ({g.mrn}) — {new Date(g.at).toLocaleDateString('en-GB')}</option>)}
+          </select>
+          <button disabled={!goneId} onClick={() => print(false, goneId)} style={{ padding: 8, marginRight: 8 }}>طباعة إجمالي</button>
+          <button disabled={!goneId} onClick={() => print(true, goneId)} style={{ padding: 8, marginRight: 8 }}>طباعة تفصيلي</button>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
-﻿import { AccountsModule } from './accounts/accounts.module';
+import { HrModule } from './hr/hr.module';
+import { AccountsModule } from './accounts/accounts.module';
 import { VisitsModule } from './visits/visits.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { Module } from '@nestjs/common';
@@ -64,7 +65,7 @@ import { AttendanceModule } from './attendance/attendance.module';
     SurgeryModule,
     ReportsModule,
     EmployeesModule,
-    AttendanceModule, InventoryModule, VisitsModule, AccountsModule,
+    AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

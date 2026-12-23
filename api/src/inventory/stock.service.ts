@@ -37,6 +37,10 @@ export class StockService {
   async move(m: EntityManager, l: MoveLine) {
     if (!Number.isInteger(l.qty) || l.qty === 0) throw new BadRequestException('الكمية غلط');
     const batch = l.batchNumber ?? '';
+    if (l.type === 'receipt' && !l.expiryDate) {
+      const [it] = await m.query('SELECT "name", "hasExpiry" FROM "inv_items" WHERE "id" = $1', [l.itemId]);
+      if (it?.hasExpiry) throw new BadRequestException(`الصنف "${it.name}" لازم له تاريخ انتهاء صلاحية`);
+    }
     try {
       if (l.qty > 0) {
         await m.query(

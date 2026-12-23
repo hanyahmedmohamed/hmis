@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -48,6 +49,12 @@ export class WardsController {
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   charges(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.charges(id);
+  }
+
+  @Get('admissions/:id/statement')
+  @Roles(Role.Admin, Role.Receptionist)
+  printData(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user: { email: string } }) {
+    return this.service.printData(id, req.user.email);
   }
 
   @Post('admissions/:id/transfer')

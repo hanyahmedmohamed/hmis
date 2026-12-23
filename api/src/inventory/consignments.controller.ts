@@ -43,7 +43,8 @@ export class ConsignmentsController {
         `SELECT c.*, sp."name" AS "supplier", s."name" AS "store", i."name" AS "item",
            COALESCE((SELECT sum(b."qty") FROM "stock_balances" b WHERE b."itemId" = c."itemId" AND b."batchNumber" = c."batchNumber"), 0)::int
            + COALESCE((SELECT sum(l."qty") FROM "issue_shipment_lines" l JOIN "issue_shipments" h ON h."id" = l."shipmentId"
-               WHERE h."status" = 'sent' AND l."itemId" = c."itemId" AND l."batchNumber" = c."batchNumber"), 0)::int AS "remaining"
+               WHERE h."status" = 'sent' AND l."itemId" = c."itemId" AND l."batchNumber" = c."batchNumber"), 0)::int
+           + COALESCE((SELECT sum(x."qty" - x."consumedQty" - x."returnedQty") FROM "custody_lines" x WHERE x."itemId" = c."itemId" AND x."batchNumber" = c."batchNumber"), 0)::int AS "remaining"
          FROM "consignment_lines" c JOIN "inv_suppliers" sp ON sp."id" = c."supplierId" JOIN "stores" s ON s."id" = c."storeId" JOIN "inv_items" i ON i."id" = c."itemId"
          WHERE c."storeId" = ANY($1::uuid[]) ORDER BY c."createdAt" DESC LIMIT 200`,
         [ids],

@@ -34,9 +34,14 @@ export class WardsService implements OnModuleInit {
     if (op) {
       // المنصرف للمريض: اللي ليه drugId دوا، والباقي مستلزمات
       const rows: { drug: boolean; amount: string }[] = await db.query(
-        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum((l."dispensedQty" - l."returnedQty") * i."salePrice") AS "amount"
-         FROM "patient_orders" o JOIN "patient_order_lines" l ON l."orderId" = o."id" JOIN "inv_items" i ON i."id" = l."itemId"
-         WHERE o."admissionId" = $1 GROUP BY 1`,
+        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum(x."qty" * i."salePrice") AS "amount"
+         FROM (
+           SELECT l."itemId", l."dispensedQty" - l."returnedQty" AS "qty"
+           FROM "patient_orders" o JOIN "patient_order_lines" l ON l."orderId" = o."id" WHERE o."admissionId" = $1
+           UNION ALL
+           SELECT c."itemId", s."qty" FROM "custody_settlements" s JOIN "custody_lines" c ON c."id" = s."lineId"
+           WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
+         ) x JOIN "inv_items" i ON i."id" = x."itemId" GROUP BY 1`,
         [admission.id],
       );
       const extra = [];
@@ -54,10 +59,11 @@ export class WardsService implements OnModuleInit {
     if (carried) r.lines.unshift({ description: 'إقامة سابقة قبل التحويل', quantity: 1, unitCents: carried });
     // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
     const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
+    const fixed = [...r.lines]; // الإقامة والعملية، من غير الخدمات والمنصرف
     const added = [...items.charges, ...(op ? [] : items.supplies)];
     r.lines.push(...added);
     r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
-    return { ...r, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
+    return { ...r, fixed, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
   }
 
   // الحساب لحد دلوقتي (قبل الخروج)
@@ -70,6 +76,78 @@ export class WardsService implements OnModuleInit {
       usage: r.usage,
       lines: r.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: fromCents(l.unitCents), total: fromCents(l.quantity * l.unitCents) })),
       total: fromCents(r.totalCents),
+    };
+  }
+
+  // بيانات طباعة فاتورة الداخلي (إجمالي وتفصيلي): قراءة بس
+  async printData(admissionId: string, email: string) {
+    const admission = await this.admissions.findOne({ where: { id: admissionId } });
+    if (!admission) throw new NotFoundException('الدخول غير موجود');
+    const out = admission.dischargedAt;
+    const st = await this.statement(admission, out ?? new Date());
+    const db = this.dataSource;
+
+    const [head] = await db.query(
+      `SELECT p."fullName", p."mrn", p."gender", date_part('year', age(p."dob"))::int AS "age", p."id" AS "patientId",
+              co."name" AS "companyName", COALESCE(co."isCash", true) AS "isCash", pl."name" AS "listName", u."fullName" AS "accountant"
+       FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" LEFT JOIN "companies" co ON co."id" = a."companyId"
+       LEFT JOIN "price_lists" pl ON pl."id" = COALESCE(co."listId", a."listId", (SELECT "id" FROM "price_lists" WHERE "isDefault"))
+       LEFT JOIN "users" u ON u."email" = $2
+       WHERE a."id" = $1`,
+      [admissionId, email],
+    );
+
+    // مع العملية المنصرف داخل سعرها، والزيادة عن الحد موجودة في سطور العملية
+    const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
+    const supplies = admission.operation ? '' : `
+       UNION ALL
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, i."salePrice"
+       FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+       WHERE o."admissionId" = $1 AND ${supplyQty} > 0
+       UNION ALL
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", i."salePrice"
+       FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+       WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
+    const items = await db.query(
+      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid"
+       FROM (
+         SELECT c."category" AS "department", sv."code" AS "code", c."description" AS "name", c."createdAt" AS "date", c."qty" AS "qty", c."unitPrice" AS "unitPrice"
+         FROM "patient_charges" c LEFT JOIN "price_list" sv ON sv."id" = c."serviceId"
+         WHERE c."admissionId" = $1 AND c."status" = 'unpaid'${supplies}
+       ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"
+       ORDER BY 1, 4`,
+      [admissionId],
+    );
+
+    const fixed = st.fixed.map((l) => ({
+      department: l.description.startsWith('عملية ') || l.description.endsWith('زيادة عن حد العملية') ? 'Operations' : 'Accommodation',
+      code: null,
+      name: l.description,
+      date: admission.admittedAt,
+      qty: l.quantity,
+      unitPrice: fromCents(l.unitCents),
+      paid: false,
+    }));
+
+    // فاتورة الخروج: مفيش ربط مباشر، فبندور بالمريض والإجمالي بعد وقت الدخول
+    const invoices: { number: string; paid: string }[] = out
+      ? await db.query(
+          `SELECT "number", "paid" FROM "invoices" WHERE "patientId" = $1 AND "total" = $2 AND "status" <> 'void' AND "createdAt" >= $3
+           ORDER BY "createdAt" LIMIT 1`,
+          [head.patientId, fromCents(st.totalCents), admission.admittedAt],
+        )
+      : [];
+
+    return {
+      ...head,
+      inpatient: true,
+      type: admission.operation ? `Inpatient - ${admission.operation.name}` : 'Inpatient',
+      doctorName: null,
+      admittedAt: admission.admittedAt,
+      dischargedAt: out,
+      lines: [...fixed, ...items],
+      numbers: invoices.map((i) => i.number),
+      invoicePaid: invoices.reduce((s, i) => s + Number(i.paid), 0),
     };
   }
 

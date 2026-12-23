@@ -30,6 +30,14 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
      WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
     [id],
   );
+  // المستهلك من عهد الأطباء على المريض بيتحاسب مع المستلزمات
+  const custody: Row[] = await m.query(
+    `SELECT s."id", i."name" AS "description", s."qty", i."salePrice" AS "price"
+     FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+     WHERE s.${col} = $1 AND s."type" = 'consume' AND s."status" = 'done' AND s."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
+     ORDER BY i."name" FOR UPDATE OF s`,
+    [id],
+  );
   const rx: (Row & { rxId: string })[] = isAdmission
     ? []
     : await m.query(
@@ -41,11 +49,12 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
 
   return {
     charges: charges.map(toLine),
-    supplies: supplies.map(toLine),
+    supplies: [...supplies, ...custody].map(toLine),
     rx: rx.map(toLine),
     async markBilled(invoiceId: string) {
       await m.query('UPDATE "patient_charges" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [charges.map((r) => r.id), invoiceId]);
       await m.query('UPDATE "patient_order_lines" SET "invoicedQty" = "dispensedQty" - "returnedQty" WHERE "id" = ANY($1::uuid[])', [supplies.map((r) => r.id)]);
+      await m.query('UPDATE "custody_settlements" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [custody.map((r) => r.id), invoiceId]);
       await m.query('UPDATE "prescriptions" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [rx.map((r) => r.rxId), invoiceId]);
     },
   };

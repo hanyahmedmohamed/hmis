@@ -31,7 +31,7 @@ export class ReceiptDto {
 }
 export class CostDto {
   @IsUUID() id: string;
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) unitCost: number;
 }
 export class ApproveDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => CostDto) costs?: CostDto[];
@@ -77,7 +77,7 @@ export class PurchaseOrdersController {
            FROM "purchase_requests" r JOIN "stores" s ON s."id" = r."storeId" WHERE r."status" = 'approved' ORDER BY r."createdAt"`,
         )
       : [];
-    const suppliers = canOrder ? await this.db.query('SELECT "id", "name" FROM "inv_suppliers" ORDER BY "name"') : [];
+    const suppliers = canOrder ? await this.db.query('SELECT "id", "name" FROM "inv_suppliers" WHERE "isActive" ORDER BY "name"') : [];
     return { canOrder, canAccounts, receiveStoreIds, orders, requests, suppliers };
   }
 
@@ -142,16 +142,18 @@ export class PurchaseOrdersController {
       if (!g || g.status !== 'pending') throw new BadRequestException('الفاتورة دي مش مستنية اعتماد');
       const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1', [g.orderId]);
       const edits = new Map((d.costs ?? []).map((c) => [c.id, c.unitCost]));
-      const lines: { id: string; itemId: string; qty: number; unitCost: string; batchNumber: string; expiryDate: string | null }[] = await m.query(
-        `SELECT "id", "itemId", "qty", "unitCost", "batchNumber", to_char("expiryDate", 'YYYY-MM-DD') AS "expiryDate" FROM "goods_receipt_lines" WHERE "receiptId" = $1`,
+      const lines: { id: string; itemId: string; qty: number; unitCost: string; batchNumber: string; expiryDate: string | null; salePrice: string | null }[] = await m.query(
+        `SELECT "id", "itemId", "qty", "unitCost", "salePrice", "batchNumber", to_char("expiryDate", 'YYYY-MM-DD') AS "expiryDate" FROM "goods_receipt_lines" WHERE "receiptId" = $1`,
         [id],
       );
       for (const l of lines) {
         const cost = edits.get(l.id) ?? Number(l.unitCost);
         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
         await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, batchNumber: l.batchNumber, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
-        const price = await this.priceFor(m, cost);
+        // سعر البيع المكتوب في إذن الإضافة له الأولوية على الشرائح
+        const price = l.salePrice !== null ? Number(l.salePrice) : await this.priceFor(m, cost);
         if (price !== null) await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);
+        if (l.salePrice !== null) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [l.itemId, price]);
       }
       await m.query(`UPDATE "goods_receipts" SET "status" = 'approved', "decidedBy" = $2 WHERE "id" = $1`, [id, req.user.email]);
     });

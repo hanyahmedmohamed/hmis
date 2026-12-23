@@ -1,4 +1,5 @@
-﻿import { Link } from 'react-router-dom';
+import { hrTypes } from './hrTypes';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 
 type LinkItem = [to: string, label: string, show?: boolean];
@@ -67,6 +68,9 @@ export default function Dashboard() {
     [
       'الموظفين',
       [
+        ...Object.entries(hrTypes).map(([k, v]) => [`/hr/${k}`, v.label, can('employees.manage')] as [string, string, boolean]),
+        ['/employee-file', 'ملف الموظف (إضافة وتعديل)', can('employees.manage')],
+        ['/hr/approvals', 'الإعتمادات', can('employees.manage')],
         ['/employees', 'الموظفين والورديات', any('employees.manage', 'schedule.manage')],
         ['/attendance', 'الحضور والانصراف', any('attendance.view', 'attendance.record', 'attendance.edit', 'overtime.approve')],
         ['/attendance/report', 'تقرير الحضور', any('attendance.view', 'overtime.approve')],

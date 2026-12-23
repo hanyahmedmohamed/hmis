@@ -75,6 +75,17 @@ export class ChargesController {
     );
   }
 
+  // مرضى الداخلي اللي خرجوا (لطباعة فاتورتهم بس)
+  @Get('discharged')
+  @Roles(Role.Admin, Role.Receptionist)
+  discharged() {
+    return this.db.query(
+      `SELECT a."id", p."fullName", p."mrn", a."dischargedAt" AS "at"
+       FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId"
+       WHERE a."dischargedAt" > now() - interval '90 days' ORDER BY a."dischargedAt" DESC LIMIT 200`,
+    );
+  }
+
   @Get('companies')
   @Roles(...STAFF)
   companies() {
@@ -131,6 +142,68 @@ export class ChargesController {
       await items.markBilled(inv.id);
       return { number, total };
     });
+  }
+
+  // بيانات طباعة فاتورة الخارجي (إجمالي وتفصيلي): قراءة بس، وبتشمل المدفوع وغير المدفوع
+  @Get('visit/:id/statement')
+  @Roles(Role.Admin, Role.Receptionist)
+  async statement(@Param('id', ParseUUIDPipe) id: string, @Req() req: U) {
+    const [head] = await this.db.query(
+      `SELECT p."fullName", p."mrn", p."gender", date_part('year', age(p."dob"))::int AS "age", v."type", v."createdAt" AS "admittedAt",
+              co."name" AS "companyName", COALESCE(co."isCash", true) AS "isCash", pl."name" AS "listName",
+              d."fullName" AS "doctorName", u."fullName" AS "accountant"
+       FROM "visits" v JOIN "patients" p ON p."id" = v."patientId"
+       LEFT JOIN "companies" co ON co."id" = v."companyId" LEFT JOIN "price_lists" pl ON pl."id" = co."listId"
+       LEFT JOIN "users" d ON d."email" = v."doctorEmail" LEFT JOIN "users" u ON u."email" = $2
+       WHERE v."id" = $1`,
+      [id, req.user.email],
+    );
+    if (!head) throw new NotFoundException('الزيارة مش موجودة');
+
+    // نفس مصادر الفاتورة في billing/unbilled.ts
+    const lines = await this.db.query(
+      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", x."paid"
+       FROM (
+       SELECT c."category" AS "department", s."code", c."description" AS "name", c."createdAt" AS "date", c."qty", c."unitPrice",
+              (c."status" = 'paid') AS "paid"
+       FROM "patient_charges" c LEFT JOIN "price_list" s ON s."id" = c."serviceId"
+       WHERE c."visitId" = $1 AND c."status" <> 'cancelled'
+       UNION ALL
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt",
+              l."dispensedQty" - l."returnedQty", i."salePrice", false
+       FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+       WHERE o."visitId" = $1 AND l."dispensedQty" - l."returnedQty" > 0
+       UNION ALL
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt",
+              s."qty", i."salePrice", false
+       FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+       WHERE s."visitId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
+       UNION ALL
+       SELECT 'أدوية', NULL, d."name", p."createdAt", it."quantity", d."salePrice", false
+       FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
+       WHERE p."visitId" = $1 AND p."status" = 'dispensed'
+       ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"
+       ORDER BY 1, 4`,
+      [id],
+    );
+
+    const invoices: { number: string; paid: string }[] = await this.db.query(
+      `SELECT "number", "paid" FROM "invoices" WHERE "status" <> 'void' AND "id" IN (
+         SELECT "invoiceId" FROM "patient_charges" WHERE "visitId" = $1
+         UNION SELECT "invoiceId" FROM "custody_settlements" WHERE "visitId" = $1
+         UNION SELECT "invoiceId" FROM "prescriptions" WHERE "visitId" = $1)`,
+      [id],
+    );
+    const receipts: { number: string }[] = await this.db.query(
+      'SELECT "number" FROM "receipts" WHERE "id" IN (SELECT "receiptId" FROM "patient_charges" WHERE "visitId" = $1) ORDER BY "number"',
+      [id],
+    );
+    return {
+      ...head,
+      lines,
+      numbers: [...invoices, ...receipts].map((x) => x.number),
+      invoicePaid: invoices.reduce((s, x) => s + Number(x.paid), 0),
+    };
   }
 
   @Get()
