@@ -16,7 +16,7 @@ export class SetupController {
   @Get('setup')
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   async setup() {
-    const [floors, rooms, beds, types, typeServices, services, companies, lists, operations] = await Promise.all([
+    const [floors, rooms, beds, types, typeServices, services, companies, lists, operations, operationServices] = await Promise.all([
       this.db.query('SELECT "id", "name" FROM "floors" ORDER BY "name"'),
       this.db.query('SELECT "id", "name", "floorId", "typeId" FROM "rooms" ORDER BY "name"'),
       this.db.query('SELECT "id", "number", "roomId", "status" FROM "beds" WHERE "roomId" IS NOT NULL ORDER BY "number"'),
@@ -27,8 +27,9 @@ export class SetupController {
       this.db.query('SELECT "id", "name" FROM "companies" ORDER BY "name"'),
       this.db.query('SELECT "id", "name" FROM "price_lists" ORDER BY "isDefault" DESC, "name"'),
       this.db.query('SELECT o.*, s."name" FROM "operation_packages" o JOIN "price_list" s ON s."id" = o."serviceId" ORDER BY s."name"'),
+      this.db.query('SELECT o."operationId", o."serviceId", o."qty", s."name" FROM "operation_services" o JOIN "price_list" s ON s."id" = o."serviceId" ORDER BY s."name"'),
     ]);
-    return { floors, rooms, beds, types, typeServices, services, companies, lists, operations };
+    return { floors, rooms, beds, types, typeServices, services, companies, lists, operations, operationServices };
   }
 
   @Post('floors')
@@ -97,6 +98,18 @@ export class SetupController {
        ON CONFLICT ("serviceId") DO UPDATE SET "stayDays" = $2, "suppliesLimit" = $3, "drugsLimit" = $4`,
       [id, d.stayDays, d.suppliesLimit, d.drugsLimit],
     );
+    return { ok: true };
+  }
+
+  @Put('operations/:serviceId/services')
+  @Roles(Role.Admin)
+  async setOperationServices(@Param('serviceId', ParseUUIDPipe) id: string, @Body() d: TypeServicesDto) {
+    await this.db.transaction(async (m) => {
+      await m.query('DELETE FROM "operation_services" WHERE "operationId" = $1', [id]);
+      for (const s of d.services) {
+        await m.query('INSERT INTO "operation_services" VALUES ($1, $2, $3)', [id, s.serviceId, s.qty]);
+      }
+    });
     return { ok: true };
   }
 

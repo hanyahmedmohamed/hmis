@@ -25,6 +25,7 @@ interface Admission {
   reason: string | null;
   patient: Patient;
   bed: Bed;
+  operation: { name: string }[] | null;
 }
 
 const bedLabel = (b: Bed) => `${b.room.floor.name} / ${b.room.name} / سرير ${b.number} (${b.room.type.name})`;
@@ -55,6 +56,7 @@ export default function Wards() {
   const [patientId, setPatientId] = useState('');
   const [bedId, setBedId] = useState('');
   const [reason, setReason] = useState('');
+  const [operations, setOperations] = useState<{ serviceId: string; name: string }[]>([]);
   const [transferTo, setTransferTo] = useState<Record<string, string>>({});
 
   async function load() {
@@ -72,6 +74,7 @@ export default function Wards() {
       }));
       setCompanies(s.data.companies);
       setLists(s.data.lists);
+      setOperations(s.data.operations);
       setAdmissions(a.data);
       setPatients(p.data);
     } catch (err) {
@@ -127,6 +130,19 @@ export default function Wards() {
     try {
       await api.post(`/admissions/${id}/transfer`, { bedId: transferTo[id] });
       setMsg('تم التحويل');
+      load();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function changeOperation(fn: () => Promise<unknown>) {
+    setError('');
+    setMsg('');
+    setStatement(null);
+    try {
+      await fn();
+      setMsg('تم تعديل العمليات');
       load();
     } catch (err) {
       setError(errorText(err));
@@ -256,7 +272,24 @@ export default function Wards() {
             <tbody>
               {admissions.map((a) => (
                 <tr key={a.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td>{a.patient.fullName}</td>
+                  <td>
+                    {a.patient.fullName}
+                    {a.operation?.map((o, i) => (
+                      <div key={i}>
+                        عملية {o.name}{' '}
+                        {user?.role === 'admin' && <button onClick={() => { if (confirm('تأكيد حذف العملية؟')) changeOperation(() => api.delete(`/admissions/${a.id}/operations/${i}`)); }}>×</button>}
+                      </div>
+                    ))}
+                    {(user?.role === 'admin' || user?.role === 'receptionist') && (
+                      <select value="" onChange={(e) => {
+                        const op = operations.find((o) => o.serviceId === e.target.value);
+                        if (op && confirm(`تسجيل عملية ${op.name} للمريض ${a.patient.fullName}؟`)) changeOperation(() => api.post(`/admissions/${a.id}/operations/${op.serviceId}`));
+                      }}>
+                        <option value="">+ عملية...</option>
+                        {operations.map((o) => <option key={o.serviceId} value={o.serviceId}>{o.name}</option>)}
+                      </select>
+                    )}
+                  </td>
                   <td>{bedLabel(a.bed)}</td>
                   <td>{new Date(a.admittedAt).toLocaleDateString('ar-EG')}</td>
                   <td>

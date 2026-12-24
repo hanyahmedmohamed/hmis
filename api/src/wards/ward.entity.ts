@@ -3,6 +3,7 @@ import { Patient } from '../patients/patient.entity';
 import type { Segment } from './stay';
 
 export interface OperationSnapshot {
+  services?: { serviceId: string; qty: number }[];
   serviceId: string;
   name: string;
   priceCents: number;
@@ -98,7 +99,7 @@ export class Admission {
 
   // العملية وحدودها متثبّتة وقت الدخول
   @Column({ type: 'jsonb', nullable: true })
-  operation: OperationSnapshot | null;
+  operation: OperationSnapshot[] | null;
 
   // إجمالي بنود اليوم الواحد على السرير الحالي
   @Column({ type: 'numeric', precision: 12, scale: 2 })

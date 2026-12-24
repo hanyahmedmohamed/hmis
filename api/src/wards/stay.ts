@@ -28,3 +28,17 @@ export function stayCharges(segments: Segment[], to: Date, includedDays = 0) {
   const lines = [...map.values()];
   return { days, lines, totalCents: lines.reduce((s, l) => s + l.quantity * l.unitCents, 0) };
 }
+
+// الخدمات اللي جوه الباكدج متتحسبش تاني، واللي يزيد عن العدد ينزل بسعره
+export function coverIncluded<T extends { serviceId?: string | null; quantity: number }>(
+  lines: T[],
+  operations: { services?: { serviceId: string; qty: number }[] }[],
+): T[] {
+  const left = new Map<string, number>();
+  for (const s of operations.flatMap((o) => o.services ?? [])) left.set(s.serviceId, (left.get(s.serviceId) ?? 0) + s.qty);
+  return lines.flatMap((l) => {
+    const free = Math.min(l.quantity, left.get(l.serviceId ?? '') ?? 0);
+    if (free) left.set(l.serviceId!, left.get(l.serviceId!)! - free);
+    return l.quantity > free ? [{ ...l, quantity: l.quantity - free }] : [];
+  });
+}

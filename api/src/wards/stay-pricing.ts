@@ -62,5 +62,6 @@ export async function operationSnapshot(db: DataSource, serviceId: string, compa
   }
   const quote = await new PricesController(db).quoteBasket([{ serviceId, qty: 1 }], companyId ?? undefined, list.id);
   const priceCents = [...quote.lines.map((l) => toCents(l.unitPrice)), ...quote.feeLines.map((f) => toCents(f.amount))].reduce((a, b) => a + b, 0);
-  return { serviceId, name: op.name, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
+  const services = await db.query('SELECT "serviceId", "qty" FROM "operation_services" WHERE "operationId" = $1', [serviceId]);
+  return { services, serviceId, name: op.name, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
 }

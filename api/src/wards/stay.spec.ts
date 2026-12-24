@@ -28,3 +28,12 @@ describe('stayCharges', () => {
     expect(stayCharges([A, B], at('2027-01-02T12:00:00Z')).totalCents).toBe(52000 + 92000);
   });
 });
+
+describe('coverIncluded', () => {
+  it('bills only what exceeds the package quantities', () => {
+    const { coverIncluded } = require('./stay');
+    const lines = [{ serviceId: 'a', quantity: 1 }, { serviceId: 'a', quantity: 3 }, { serviceId: 'b', quantity: 1 }];
+    const ops = [{ services: [{ serviceId: 'a', qty: 1 }] }, { services: [{ serviceId: 'a', qty: 1 }] }];
+    expect(coverIncluded(lines, ops)).toEqual([{ serviceId: 'a', quantity: 2 }, { serviceId: 'b', quantity: 1 }]);
+  });
+});

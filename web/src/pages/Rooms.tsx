@@ -10,14 +10,14 @@ interface Type { id: string; name: string; serviceId: string; price: string | nu
 interface TypeService { typeId: string; serviceId: string; qty: number; name: string }
 interface Service { id: string; name: string; category: string }
 interface Operation { serviceId: string; name: string; stayDays: number; suppliesLimit: string; drugsLimit: string }
-interface Setup { operations: Operation[]; floors: Floor[]; rooms: Room[]; beds: Bed[]; types: Type[]; typeServices: TypeService[]; services: Service[] }
+interface Setup { operationServices: { operationId: string; serviceId: string; qty: number; name: string }[]; operations: Operation[]; floors: Floor[]; rooms: Room[]; beds: Bed[]; types: Type[]; typeServices: TypeService[]; services: Service[] }
 
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 const row = { display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center', margin: '8px 0' };
 const input = { padding: 8 };
 
 export default function Rooms() {
-  const [d, setD] = useState<Setup>({ floors: [], rooms: [], beds: [], types: [], typeServices: [], services: [], operations: [] });
+  const [d, setD] = useState<Setup>({ floors: [], rooms: [], beds: [], types: [], typeServices: [], services: [], operations: [], operationServices: [] });
   const [msg, setMsg] = useState('');
 
   async function load() {
@@ -53,6 +53,8 @@ export default function Rooms() {
   const stayOnly = d.services.filter((s) => s.category.includes('قام'));
   const stayOptions = (stayOnly.length ? stayOnly : d.services).map((s) => <option key={s.id} value={s.id}>{s.name}</option>);
   const opsOnly = d.services.filter((s) => s.category.includes('عملي'));
+  const saveOpServices = (opId: string, list: { serviceId: string; qty: number }[]) =>
+    api.put(`/stay/operations/${opId}/services`, { services: list.map(({ serviceId, qty }) => ({ serviceId, qty })) });
   const typeOptions = d.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>);
 
   // حفظ خدمات نوع الإقامة (القايمة كلها مرة واحدة)
@@ -164,6 +166,22 @@ export default function Rooms() {
               <strong>{o.name}</strong>
               <span>إقامة {o.stayDays} يوم، مستلزمات {o.suppliesLimit}، أدوية {o.drugsLimit}</span>
               <button type="button" onClick={() => del(`/stay/operations/${o.serviceId}`)}>حذف</button>
+              <div style={{ width: '100%' }}>
+                {d.operationServices.filter((x) => x.operationId === o.serviceId).map((x) => (
+                  <span key={x.serviceId} style={{ marginInlineEnd: 12 }}>
+                    {x.name} × {x.qty}{' '}
+                    <button type="button" onClick={() => act(() => saveOpServices(o.serviceId, d.operationServices.filter((y) => y.operationId === o.serviceId && y.serviceId !== x.serviceId)))}>×</button>
+                  </span>
+                ))}
+                <form style={row} onSubmit={(e) => submit(e, (f) => saveOpServices(o.serviceId, [...d.operationServices.filter((y) => y.operationId === o.serviceId && y.serviceId !== f.serviceId), { serviceId: f.serviceId, qty: Number(f.qty) }]))}>
+                  <select style={input} name="serviceId" required>
+                    <option value="">خدمة داخل الباكدج...</option>
+                    {d.services.filter((s) => s.id !== o.serviceId).map((s) => <option key={s.id} value={s.id}>{s.category} - {s.name}</option>)}
+                  </select>
+                  <input style={{ ...input, width: 70 }} name="qty" type="number" min="1" max="100" defaultValue={1} required />
+                  <button>إضافة</button>
+                </form>
+              </div>
             </div>
           ))}
         </section>

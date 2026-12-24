@@ -6,6 +6,7 @@ import { insurerShare } from '../billing/insurer';
 import { patientItems } from '../billing/unbilled';
 import { PatientsService } from '../patients/patients.service';
 import { dayLines, operationSnapshot } from './stay-pricing';
+import { coverIncluded } from './stay';
 import { AdmitDto } from './dto/admit.dto';
 import { Admission, Bed, BedStatus } from './ward.entity';
 import { fromCents, toCents } from '../common/rules';
@@ -29,8 +30,9 @@ export class WardsService implements OnModuleInit {
 
   private async statement(admission: Admission, to: Date, db: EntityManager = this.dataSource.manager) {
     if (!admission.segments?.length) throw new BadRequestException('الدخول ده مالوش بنود إقامة');
-    const op = admission.operation;
-    const r = stayCharges(admission.segments, to, op?.stayDays ?? 0);
+    const ops = admission.operation ?? [];
+    const op = ops.length > 0;
+    const r = stayCharges(admission.segments, to, ops.reduce((s, o) => s + o.stayDays, 0));
     const usage: { label: string; used: string; limit: string }[] = [];
     if (op) {
       // المنصرف للمريض: اللي ليه drugId دوا، والباقي مستلزمات
@@ -46,22 +48,23 @@ export class WardsService implements OnModuleInit {
         [admission.id],
       );
       const extra = [];
-      for (const [drug, label, limit] of [[false, 'مستلزمات', op.suppliesLimit], [true, 'أدوية', op.drugsLimit]] as const) {
+      for (const [drug, label, key] of [[false, 'مستلزمات', 'suppliesLimit'], [true, 'أدوية', 'drugsLimit']] as const) {
         const used = toCents(rows.find((x) => x.drug === drug)?.amount ?? '0');
+        const limit = fromCents(ops.reduce((s, o) => s + toCents(o[key]), 0));
         usage.push({ label, used: fromCents(used), limit });
         if (used > toCents(limit)) extra.push({ description: `${label} زيادة عن حد العملية`, quantity: 1, unitCents: used - toCents(limit) });
       }
-      const head = { description: `عملية ${op.name}`, quantity: 1, unitCents: op.priceCents };
-      r.lines.unshift(head);
+      const heads = ops.map((o) => ({ description: `عملية ${o.name}`, quantity: 1, unitCents: o.priceCents }));
+      r.lines.unshift(...heads);
       r.lines.push(...extra);
-      r.totalCents += [head, ...extra].reduce((s, l) => s + l.unitCents, 0);
+      r.totalCents += [...heads, ...extra].reduce((s, l) => s + l.unitCents, 0);
     }
     const carried = toCents(admission.accruedCharge);
     if (carried) r.lines.unshift({ description: 'إقامة سابقة قبل التحويل', quantity: 1, unitCents: carried });
     // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
     const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
     const fixed = [...r.lines]; // الإقامة والعملية، من غير الخدمات والمنصرف
-    const added = [...items.charges, ...(op ? [] : items.supplies)];
+    const added = [...coverIncluded(items.charges, ops), ...(op ? [] : items.supplies)];
     r.lines.push(...added);
     r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
     return { ...r, fixed, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
@@ -100,19 +103,19 @@ export class WardsService implements OnModuleInit {
 
     // مع العملية المنصرف داخل سعرها، والزيادة عن الحد موجودة في سطور العملية
     const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
-    const supplies = admission.operation ? '' : `
+    const supplies = admission.operation?.length ? '' : `
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, i."salePrice"
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, i."salePrice", NULL::uuid
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE o."admissionId" = $1 AND ${supplyQty} > 0
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", i."salePrice"
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", i."salePrice", NULL::uuid
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
     const items = await db.query(
-      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid"
+      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid", x."serviceId"
        FROM (
-         SELECT c."category" AS "department", sv."code" AS "code", c."description" AS "name", c."createdAt" AS "date", c."qty" AS "qty", c."unitPrice" AS "unitPrice"
+         SELECT c."category" AS "department", sv."code" AS "code", c."description" AS "name", c."createdAt" AS "date", c."qty" AS "qty", c."unitPrice" AS "unitPrice", c."serviceId" AS "serviceId"
          FROM "patient_charges" c LEFT JOIN "price_list" sv ON sv."id" = c."serviceId"
          WHERE c."admissionId" = $1 AND c."status" = 'unpaid'${supplies}
        ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"
@@ -142,11 +145,11 @@ export class WardsService implements OnModuleInit {
     return {
       ...head,
       inpatient: true,
-      type: admission.operation ? `Inpatient - ${admission.operation.name}` : 'Inpatient',
+      type: admission.operation?.length ? `Inpatient - ${admission.operation.map((o) => o.name).join(' + ')}` : 'Inpatient',
       doctorName: null,
       admittedAt: admission.admittedAt,
       dischargedAt: out,
-      lines: [...fixed, ...items],
+      lines: [...fixed, ...coverIncluded(items.map((i: { qty: number; serviceId: string | null }) => ({ ...i, quantity: Number(i.qty) })), admission.operation ?? []).map((i) => ({ ...i, qty: i.quantity }))],
       numbers: invoices.map((i) => i.number),
       invoicePaid: invoices.reduce((s, i) => s + Number(i.paid), 0),
     };
@@ -196,7 +199,7 @@ export class WardsService implements OnModuleInit {
           reason: dto.reason ?? null,
           companyId,
           listId,
-          operation,
+          operation: operation ? [operation] : null,
           dailyRate: this.dayTotal(day.lines),
           accruedCharge: '0.00',
           segments: [{ from: now.toISOString(), ...day }],
@@ -206,6 +209,23 @@ export class WardsService implements OnModuleInit {
         }),
       );
     });
+  }
+
+  // ---------- العمليات ----------
+
+  async addOperation(admissionId: string, serviceId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const [a] = await manager.query('SELECT "companyId", "listId", "dischargedAt" FROM "admissions" WHERE "id" = $1 FOR UPDATE', [admissionId]);
+      if (!a || a.dischargedAt) throw new BadRequestException('مفيش دخول مفتوح');
+      const op = await operationSnapshot(this.dataSource, serviceId, a.companyId, a.listId);
+      await manager.query(`UPDATE "admissions" SET "operation" = COALESCE("operation", '[]'::jsonb) || $2::jsonb WHERE "id" = $1`, [admissionId, JSON.stringify([op])]);
+      return { ok: true };
+    });
+  }
+
+  async removeOperation(admissionId: string, index: number) {
+    await this.dataSource.query('UPDATE "admissions" SET "operation" = "operation" - $2::int WHERE "id" = $1 AND "dischargedAt" IS NULL AND $2::int >= 0', [admissionId, index]);
+    return { ok: true };
   }
 
   // ---------- التحويل ----------

@@ -1,11 +1,11 @@
 import { EntityManager } from 'typeorm';
 import { toCents } from '../common/rules';
 
-export interface BillLine { description: string; quantity: number; unitCents: number }
+export interface BillLine { description: string; quantity: number; unitCents: number; serviceId?: string | null }
 type Ref = { admissionId: string } | { visitId: string };
-type Row = { id: string; description: string; qty: number; price: string };
+type Row = { serviceId?: string | null; id: string; description: string; qty: number; price: string };
 
-const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price) });
+const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price), serviceId: r.serviceId });
 
 // كل اللي اتحمل على الدخول أو الزيارة: الخدمات، وأدوية ومستلزمات المخزن، وروشتات الزيارة
 // billed = true بيرجع اللي نزل في فاتورة قبل كده (لعرض حساب مريض خرج)
@@ -16,7 +16,7 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
 
   // الخارجي الكاش بيتحصل بإيصال، فخدماته مبتنزلش في فاتورة
   const charges: Row[] = await m.query(
-    `SELECT c."id", c."description", c."qty", c."unitPrice" AS "price" FROM "patient_charges" c
+    `SELECT c."id", c."serviceId", c."description", c."qty", c."unitPrice" AS "price" FROM "patient_charges" c
      LEFT JOIN "companies" co ON co."id" = c."companyId"
      WHERE c.${col} = $1 AND c."status" = 'unpaid' AND c."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
        ${isAdmission ? '' : 'AND NOT co."isCash"'}

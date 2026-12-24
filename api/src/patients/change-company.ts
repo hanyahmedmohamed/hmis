@@ -29,7 +29,7 @@ export async function changeCompany(db: DataSource, m: EntityManager, patientId:
     await m.query('UPDATE "visits" SET "companyId" = $2 WHERE "id" = $1', [v.id, companyId]);
   }
 
-  const [a]: { id: string; bedId: string; segments: Segment[] | null; operation: OperationSnapshot | null }[] = await m.query(
+  const [a]: { id: string; bedId: string; segments: Segment[] | null; operation: OperationSnapshot[] | null }[] = await m.query(
     'SELECT "id", "bedId", "segments", "operation" FROM "admissions" WHERE "patientId" = $1 AND "dischargedAt" IS NULL FOR UPDATE',
     [patientId],
   );
@@ -54,7 +54,8 @@ export async function changeCompany(db: DataSource, m: EntityManager, patientId:
       if (!bedId) throw new BadRequestException(`مش قادر أحدد سرير فترة إقامة قديمة: ${s.label}`);
       segments.push({ from: s.from, ...(await dayLines(db, bedId, companyId, null)) });
     }
-    const operation = a.operation ? await operationSnapshot(db, a.operation.serviceId, companyId, null) : null;
+    // السعر بس بيتغير، والخدمات والحدود زي ما اتسجلت
+    const operation = a.operation ? await Promise.all(a.operation.map(async (o) => ({ ...o, priceCents: (await operationSnapshot(db, o.serviceId, companyId, null)).priceCents }))) : null;
     const daily = segments.at(-1)?.lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
 
     await m.query(

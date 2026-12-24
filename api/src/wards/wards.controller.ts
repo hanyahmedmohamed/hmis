@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Query,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, Delete, ParseIntPipe } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -56,6 +46,18 @@ export class WardsController {
   @Roles(Role.Admin, Role.Receptionist)
   printData(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user: { email: string } }) {
     return this.service.printData(id, req.user.email);
+  }
+
+  @Post('admissions/:id/operations/:serviceId')
+  @Roles(Role.Admin, Role.Receptionist)
+  addOperation(@Param('id', ParseUUIDPipe) id: string, @Param('serviceId', ParseUUIDPipe) serviceId: string) {
+    return this.service.addOperation(id, serviceId);
+  }
+
+  @Delete('admissions/:id/operations/:index')
+  @Roles(Role.Admin)
+  removeOperation(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number) {
+    return this.service.removeOperation(id, index);
   }
 
   @Post('admissions/:id/transfer')
