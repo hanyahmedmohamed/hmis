@@ -18,8 +18,13 @@ describe('stayCharges', () => {
   });
 
   it('skips the days included in an operation', () => {
-    expect(stayCharges([A], at('2027-01-02T09:00:00Z'), 1).totalCents).toBe(0);
-    expect(stayCharges([A], at('2027-01-03T09:00:00Z'), 1).totalCents).toBe(52000);
+    expect(stayCharges([A], at('2027-01-02T09:00:00Z'), [{ stayDays: 1 }]).totalCents).toBe(0);
+    expect(stayCharges([A], at('2027-01-03T09:00:00Z'), [{ stayDays: 1 }]).totalCents).toBe(52000);
+  });
+
+  it('starts the free days on the operation day', () => {
+    const op = { stayDays: 1, addedAt: '2027-01-03T12:00:00Z' };
+    expect(stayCharges([A], at('2027-01-04T09:00:00Z'), [op]).totalCents).toBe(104000);
   });
 
   it('does not charge a day twice on transfer; new price starts with the next day', () => {

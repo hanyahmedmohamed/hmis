@@ -32,17 +32,17 @@ export class WardsService implements OnModuleInit {
     if (!admission.segments?.length) throw new BadRequestException('الدخول ده مالوش بنود إقامة');
     const ops = admission.operation ?? [];
     const op = ops.length > 0;
-    const r = stayCharges(admission.segments, to, ops.reduce((s, o) => s + o.stayDays, 0));
+    const r = stayCharges(admission.segments, to, ops);
     const usage: { label: string; used: string; limit: string }[] = [];
     if (op) {
       // المنصرف للمريض: اللي ليه drugId دوا، والباقي مستلزمات
       const rows: { drug: boolean; amount: string }[] = await db.query(
-        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum(x."qty" * i."salePrice") AS "amount"
+        `SELECT (i."drugId" IS NOT NULL) AS "drug", sum(x."qty" * COALESCE(x."price", i."salePrice")) AS "amount"
          FROM (
-           SELECT l."itemId", l."dispensedQty" - l."returnedQty" AS "qty"
+           SELECT l."itemId", l."dispensedQty" - l."returnedQty" AS "qty", l."unitPrice" AS "price"
            FROM "patient_orders" o JOIN "patient_order_lines" l ON l."orderId" = o."id" WHERE o."admissionId" = $1
            UNION ALL
-           SELECT c."itemId", s."qty" FROM "custody_settlements" s JOIN "custody_lines" c ON c."id" = s."lineId"
+           SELECT c."itemId", s."qty", s."unitPrice" FROM "custody_settlements" s JOIN "custody_lines" c ON c."id" = s."lineId"
            WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
          ) x JOIN "inv_items" i ON i."id" = x."itemId" GROUP BY 1`,
         [admission.id],
@@ -105,11 +105,11 @@ export class WardsService implements OnModuleInit {
     const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
     const supplies = admission.operation?.length ? '' : `
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, i."salePrice", NULL::uuid
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, COALESCE(l."unitPrice", i."salePrice"), NULL::uuid
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE o."admissionId" = $1 AND ${supplyQty} > 0
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", i."salePrice", NULL::uuid
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", COALESCE(s."unitPrice", i."salePrice"), NULL::uuid
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
     const items = await db.query(
@@ -199,7 +199,7 @@ export class WardsService implements OnModuleInit {
           reason: dto.reason ?? null,
           companyId,
           listId,
-          operation: operation ? [operation] : null,
+          operation: operation ? [{ ...operation, addedAt: now.toISOString() }] : null,
           dailyRate: this.dayTotal(day.lines),
           accruedCharge: '0.00',
           segments: [{ from: now.toISOString(), ...day }],
@@ -218,7 +218,7 @@ export class WardsService implements OnModuleInit {
       const [a] = await manager.query('SELECT "companyId", "listId", "dischargedAt" FROM "admissions" WHERE "id" = $1 FOR UPDATE', [admissionId]);
       if (!a || a.dischargedAt) throw new BadRequestException('مفيش دخول مفتوح');
       const op = await operationSnapshot(this.dataSource, serviceId, a.companyId, a.listId);
-      await manager.query(`UPDATE "admissions" SET "operation" = COALESCE("operation", '[]'::jsonb) || $2::jsonb WHERE "id" = $1`, [admissionId, JSON.stringify([op])]);
+      await manager.query(`UPDATE "admissions" SET "operation" = COALESCE("operation", '[]'::jsonb) || $2::jsonb WHERE "id" = $1`, [admissionId, JSON.stringify([{ ...op, addedAt: new Date().toISOString() }])]);
       return { ok: true };
     });
   }

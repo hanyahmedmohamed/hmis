@@ -25,14 +25,14 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
   );
   const qty = billed ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty" - l."invoicedQty"';
   const supplies: (Row & { drug: boolean })[] = await m.query(
-    `SELECT l."id", i."name" AS "description", ${qty} AS "qty", i."salePrice" AS "price", (i."drugId" IS NOT NULL) AS "drug"
+    `SELECT l."id", i."name" AS "description", ${qty} AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price", (i."drugId" IS NOT NULL) AS "drug"
      FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
      WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
     [id],
   );
   // المستهلك من عهد الأطباء على المريض بيتحاسب مع المستلزمات
   const custody: Row[] = await m.query(
-    `SELECT s."id", i."name" AS "description", s."qty", i."salePrice" AS "price"
+    `SELECT s."id", i."name" AS "description", s."qty", COALESCE(s."unitPrice", i."salePrice") AS "price"
      FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
      WHERE s.${col} = $1 AND s."type" = 'consume' AND s."status" = 'done' AND s."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
      ORDER BY i."name" FOR UPDATE OF s`,
@@ -41,7 +41,7 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
   const rx: (Row & { rxId: string })[] = isAdmission
     ? []
     : await m.query(
-        `SELECT p."id" AS "rxId", d."name" AS "description", it."quantity" AS "qty", d."salePrice" AS "price"
+        `SELECT p."id" AS "rxId", d."name" AS "description", it."quantity" AS "qty", COALESCE(it."unitPrice", d."salePrice") AS "price"
          FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
          WHERE p."visitId" = $1 AND p."status" = 'dispensed' AND p."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'} FOR UPDATE OF p`,
         [id],

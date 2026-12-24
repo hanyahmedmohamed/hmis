@@ -13,8 +13,8 @@ import { fromCents } from '../common/rules';
 
 const LAB = 'تحاليل';
 const RAD = 'أشعة';
-// الأدوية والمستلزمات بتتحمل من أوردرات المخزن، والباكدجات لسه مش مدعومة هنا
-const EXCLUDED = ['أدوية', 'مستلزمات', 'باكدجات'];
+// الأدوية والمستلزمات بتتحمل من أوردرات المخزن. الباكدج بيتحمل بسعره كبند واحد
+const EXCLUDED = ['أدوية', 'مستلزمات'];
 
 export class AddChargeDto {
   @IsIn(['outpatient', 'inpatient']) kind: 'outpatient' | 'inpatient';
@@ -175,16 +175,16 @@ export class ChargesController {
        WHERE c."visitId" = $1 AND c."status" <> 'cancelled'
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt",
-              l."dispensedQty" - l."returnedQty", i."salePrice", false
+              l."dispensedQty" - l."returnedQty", COALESCE(l."unitPrice", i."salePrice"), false
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE o."visitId" = $1 AND l."dispensedQty" - l."returnedQty" > 0
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt",
-              s."qty", i."salePrice", false
+              s."qty", COALESCE(s."unitPrice", i."salePrice"), false
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE s."visitId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
        UNION ALL
-       SELECT 'أدوية', NULL, d."name", p."createdAt", it."quantity", d."salePrice", false
+       SELECT 'أدوية', NULL, d."name", p."createdAt", it."quantity", COALESCE(it."unitPrice", d."salePrice"), false
        FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
        WHERE p."visitId" = $1 AND p."status" = 'dispensed'
        ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"

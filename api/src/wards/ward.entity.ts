@@ -8,6 +8,7 @@ export interface OperationSnapshot {
   name: string;
   priceCents: number;
   stayDays: number;
+  addedAt?: string; // يوم العملية
   suppliesLimit: string;
   drugsLimit: string;
 }

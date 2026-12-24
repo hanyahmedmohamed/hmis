@@ -8,12 +8,21 @@ export interface ChargeLine { description: string; quantity: number; unitCents: 
 
 const DAY_MS = 86_400_000;
 
-// includedDays: أيام داخلة في سعر العملية ومتتحسبش تاني
-export function stayCharges(segments: Segment[], to: Date, includedDays = 0) {
+// ops: أيام كل عملية المجانية بتبدأ من يوم العملية (addedAt). لو مفيش تاريخ، من أول الدخول
+export function stayCharges(segments: Segment[], to: Date, ops: { stayDays: number; addedAt?: string }[] = []) {
   const start = new Date(segments[0].from);
   const days = billableDays(start, to);
+  const free = new Set<number>();
+  const dayOf = (at?: string) => (at ? Math.max(0, Math.floor((new Date(at).getTime() - start.getTime()) / DAY_MS)) : 0);
+  for (const op of [...ops].sort((a, b) => dayOf(a.addedAt) - dayOf(b.addedAt))) {
+    // لو العمليتين متداخلين، أيام التانية بتترحل لأول يوم لسه متحسبش مجاني
+    for (let d = dayOf(op.addedAt), n = op.stayDays; n > 0; d++) {
+      if (!free.has(d)) { free.add(d); n--; }
+    }
+  }
   const map = new Map<string, ChargeLine>();
-  for (let i = includedDays; i < days; i++) {
+  for (let i = 0; i < days; i++) {
+    if (free.has(i)) continue;
     const dayStart = start.getTime() + i * DAY_MS;
     // اليوم بيتحسب على السرير اللي المريض كان عليه أول ما اليوم بدأ (فالتحويل ميحسبش اليوم مرتين)
     const seg = segments.filter((s) => new Date(s.from).getTime() <= dayStart).at(-1) ?? segments[0];
