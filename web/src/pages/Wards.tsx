@@ -29,7 +29,7 @@ interface Admission {
 }
 
 const bedLabel = (b: Bed) => `${b.room.floor.name} / ${b.room.name} / سرير ${b.number} (${b.room.type.name})`;
-interface Statement { days: number; total: string; lines: { description: string; quantity: number; unitPrice: string; total: string }[] }
+interface Statement { usage: { label: string; used: string; limit: string }[]; days: number; total: string; lines: { description: string; quantity: number; unitPrice: string; total: string }[] }
 const statusNames = { available: 'متاح', occupied: 'مشغول', maintenance: 'صيانة' };
 const statusColors = { available: '#16a34a', occupied: '#dc2626', maintenance: '#64748b' };
 const input = { padding: 8, width: '100%', boxSizing: 'border-box' as const };
@@ -323,6 +323,14 @@ export default function Wards() {
           {statement && (
             <div style={{ marginTop: 16 }}>
               <h4>حساب {statement.patient} لحد دلوقتي: {statement.days} يوم، الإجمالي {statement.total}</h4>
+              {statement.usage.map((u) => {
+                const rest = Number(u.limit) - Number(u.used);
+                return (
+                  <p key={u.label} style={{ color: rest < 0 ? '#dc2626' : '#0f172a' }}>
+                    {u.label}: {u.used} من {u.limit} ({rest < 0 ? `زيادة ${(-rest).toFixed(2)}` : `متبقي ${rest.toFixed(2)}`})
+                  </p>
+                );
+              })}
               <table style={{ width: '100%', textAlign: 'right' }}>
                 <thead><tr><th>البند</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead>
                 <tbody>
