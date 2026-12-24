@@ -34,7 +34,7 @@ export class ReportsService {
     );
 
     const revenue = await this.one<{ total: string; paid: string; insurerDue: string }>(
-      `SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END), 0) AS paid, COALESCE(SUM("insurerShare") FILTER (WHERE "insurerCollectedAt" IS NULL), 0) AS "insurerDue"
+      `SELECT COALESCE(SUM(total), 0) + (SELECT COALESCE(SUM(CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END), 0) FROM receipts WHERE "admissionId" IS NULL) AS total, COALESCE(SUM(paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END), 0) + (SELECT COALESCE(SUM(CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END), 0) FROM receipts WHERE "admissionId" IS NULL) AS paid, COALESCE(SUM("insurerShare") FILTER (WHERE "insurerCollectedAt" IS NULL), 0) AS "insurerDue"
        FROM invoices WHERE status <> 'void'`,
     );
 
@@ -42,15 +42,17 @@ export class ReportsService {
       `SELECT COUNT(*) AS n FROM (
          SELECT d.id
          FROM drugs d
-         LEFT JOIN drug_batches b ON b."drugId" = d.id
+         LEFT JOIN inv_items i ON i."drugId" = d.id
+         LEFT JOIN stock_balances b ON b."itemId" = i.id AND b."storeId" = (SELECT id FROM stores WHERE kind = 'pharmacy' AND "isActive" LIMIT 1)
          GROUP BY d.id, d."reorderLevel"
-         HAVING COALESCE(SUM(b.quantity) FILTER (WHERE b."expiryDate" > CURRENT_DATE), 0) <= d."reorderLevel"
+         HAVING COALESCE(SUM(b.qty) FILTER (WHERE b."expiryDate" > CURRENT_DATE), 0) <= d."reorderLevel"
        ) x`,
     );
 
     const expiring = await this.one<{ n: string }>(
-      `SELECT COUNT(*) AS n FROM drug_batches
-       WHERE quantity > 0 AND "expiryDate" <= CURRENT_DATE + INTERVAL '90 days'`,
+      `SELECT COUNT(*) AS n FROM stock_balances b JOIN inv_items i ON i.id = b."itemId"
+       WHERE i."drugId" IS NOT NULL AND b.qty > 0 AND b."storeId" = (SELECT id FROM stores WHERE kind = 'pharmacy' AND "isActive" LIMIT 1)
+         AND b."expiryDate" <= CURRENT_DATE + INTERVAL '90 days'`,
     );
 
     const blood = await this.one<{ n: string }>(
@@ -67,11 +69,14 @@ export class ReportsService {
 
     const monthly: { month: string; total: string; paid: string }[] =
       await this.dataSource.query(
-        `SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
-                SUM(total) AS total, SUM(paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END) AS paid
-         FROM invoices
-         WHERE status <> 'void' AND "createdAt" > NOW() - INTERVAL '6 months'
-         GROUP BY 1 ORDER BY 1`,
+        `SELECT month, SUM(total) AS total, SUM(paid) AS paid FROM (
+           SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month, total,
+                  paid + CASE WHEN "insurerCollectedAt" IS NOT NULL THEN "insurerShare" ELSE 0 END AS paid
+           FROM invoices WHERE status <> 'void' AND "createdAt" > NOW() - INTERVAL '6 months'
+           UNION ALL
+           SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM'), CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END, CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END
+           FROM receipts WHERE "admissionId" IS NULL AND "createdAt" > NOW() - INTERVAL '6 months'
+         ) x GROUP BY 1 ORDER BY 1`,
       );
 
     const totalRev = num(revenue.total);

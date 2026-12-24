@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { Invoice, InvoiceItem, InvoiceStatus } from '../billing/invoice.entity';
+import { insurerShare } from '../billing/insurer';
 import { patientItems } from '../billing/unbilled';
 import { PatientsService } from '../patients/patients.service';
 import { dayLines, operationSnapshot } from './stay-pricing';
@@ -262,12 +263,21 @@ export class WardsService implements OnModuleInit {
       );
       const number = `INV-${String(rows[0].nextval).padStart(8, '0')}`;
 
+      // التأمين بيتحسب للنقدي بس، الشركات الآجلة بتتحاسب كلها على الشركة
+      const [payer] = await manager.query(
+        'SELECT co."isCash" FROM "admissions" a LEFT JOIN "companies" co ON co."id" = a."companyId" WHERE a."id" = $1', [admissionId]);
+      const insurer = payer?.isCash === false
+        ? { name: null, cents: 0 }
+        : await insurerShare(manager, admission.patient.id, statement.totalCents);
+
       const invoice = await manager.save(
         manager.create(Invoice, {
           number,
           patient: admission.patient,
           appointment: null,
           total: fromCents(statement.totalCents),
+          insurerName: insurer.name,
+          insurerShare: fromCents(insurer.cents),
           paid: '0.00',
           status: InvoiceStatus.Unpaid,
           items: statement.lines.map((l) =>
@@ -282,7 +292,57 @@ export class WardsService implements OnModuleInit {
 
       await statement.markBilled(invoice.id);
 
-      return { admission, invoice: { id: invoice.id, number, total: invoice.total } };
+      await manager.query('UPDATE "admissions" SET "invoiceId" = $2 WHERE "id" = $1', [admissionId, invoice.id]);
+
+      // خصم تحت الحساب من نصيب المريض
+      const balance = await this.depositBalance(manager, admissionId);
+      const due = statement.totalCents - insurer.cents;
+      const applied = Math.max(0, Math.min(balance, due));
+      const status = statement.totalCents > 0 && applied >= due ? InvoiceStatus.Paid
+        : applied > 0 ? InvoiceStatus.Partial : InvoiceStatus.Unpaid;
+      if (applied > 0) {
+        await manager.query(`INSERT INTO "payments" ("invoiceId", "amount", "method") VALUES ($1, $2, 'deposit')`, [invoice.id, fromCents(applied)]);
+      }
+      await manager.query('UPDATE "invoices" SET "paid" = $2, "status" = $3 WHERE "id" = $1', [invoice.id, fromCents(applied), status]);
+
+      return {
+        admission,
+        invoice: { id: invoice.id, number, total: invoice.total },
+        deposit: { applied: fromCents(applied), surplus: fromCents(balance - applied), due: fromCents(due - applied) },
+      };
+    });
+  }
+
+  // ---------- تحت الحساب ----------
+
+  // المدفوع تحت الحساب ناقص المرتجع وناقص اللي اتخصم من فاتورة الخروج
+  private async depositBalance(m: EntityManager, admissionId: string) {
+    const [r] = await m.query(
+      `SELECT (SELECT COALESCE(SUM(CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END), 0) FROM "receipts" WHERE "admissionId" = $1)
+            - (SELECT COALESCE(SUM(p."amount"), 0) FROM "payments" p JOIN "admissions" a ON a."invoiceId" = p."invoiceId"
+               WHERE a."id" = $1 AND p."method" = 'deposit') AS "balance"`, [admissionId]);
+    return toCents(r.balance);
+  }
+
+  async deposits(admissionId: string) {
+    const rows = await this.dataSource.query(
+      'SELECT "number", "kind", "amount", "createdBy", "createdAt" FROM "receipts" WHERE "admissionId" = $1 ORDER BY "createdAt"', [admissionId]);
+    return { rows, balance: fromCents(await this.depositBalance(this.dataSource.manager, admissionId)) };
+  }
+
+  // إيداع قبل الخروج، أو رد الفايض (قبل الخروج أو بعده)
+  receipt(admissionId: string, kind: 'deposit' | 'refund', amount: number, by: string) {
+    return this.dataSource.transaction(async (m) => {
+      const a = await this.lockAdmission(m, admissionId);
+      if (kind === 'deposit' && a.dischargedAt) throw new BadRequestException('المريض خرج، الدفع يبقى على الفاتورة');
+      if (kind === 'refund' && toCents(String(amount)) > await this.depositBalance(m, admissionId)) {
+        throw new BadRequestException('المبلغ أكبر من رصيد تحت الحساب');
+      }
+      const [seq] = await m.query(`SELECT nextval('receipt_seq') AS "n"`);
+      const [r] = await m.query(
+        `INSERT INTO "receipts" ("number", "kind", "patientId", "admissionId", "amount", "createdBy") VALUES ($1, $2, $3, $4, $5, $6) RETURNING "number", "amount"`,
+        [`RC-${String(seq.n).padStart(8, '0')}`, kind, a.patient.id, admissionId, amount, by]);
+      return r as { number: number; amount: string };
     });
   }
 

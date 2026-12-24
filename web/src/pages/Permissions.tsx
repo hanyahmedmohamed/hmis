@@ -11,6 +11,7 @@ interface U {
 }
 
 const labels: Record<string, string> = {
+  'screen.finance': 'شاشة: المالية',
   'screen.accounts': 'شاشة: الحسابات',
   'screen.adjustments': 'شاشة: التسويات والجرد',
   'screen.appointments': 'شاشة: المواعيد',
@@ -49,6 +50,18 @@ const labels: Record<string, string> = {
   'screen.surgery': 'شاشة: العمليات',
   'screen.visits': 'شاشة: العيادات والطوارئ',
   'screen.wards': 'شاشة: الأقسام والأسرّة',
+  'screen.employee-file': 'شاشة: ملف الموظف',
+  'screen.hr': 'شاشة: حركات شؤون الموظفين',
+  'screen.patient-returns': 'شاشة: مرتجعات المرضى الداخلي',
+  'screen.suggested-purchases': 'شاشة: طلبات شراء مقترحة',
+  'screen.consignments': 'شاشة: الأمانات',
+  'screen.custody': 'شاشة: عهد الأطباء',
+  'screen.items-import': 'شاشة: استيراد الأصناف',
+  'screen.goods-voucher': 'شاشة: إذن إضافة خارجي',
+  'screen.suppliers': 'شاشة: الموردين',
+  'screen.clinics': 'شاشة: العيادات وجداول الأطباء',
+  'screen.charges-out': 'شاشة: حساب مريض — الخارجي',
+  'screen.charges-in': 'شاشة: حساب مريض — الداخلي',
   'employees.manage': 'إدارة الموظفين',
   'schedule.manage': 'إدارة جداول الورديات',
   'attendance.record': 'تسجيل الحضور والانصراف',

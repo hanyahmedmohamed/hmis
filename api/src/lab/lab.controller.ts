@@ -38,8 +38,8 @@ export class LabController {
 
   @Post('lab-orders')
   @Roles(Role.Admin, Role.Doctor)
-  createOrder(@Body() dto: CreateLabOrderDto) {
-    return this.service.createOrder(dto);
+  createOrder(@Body() dto: CreateLabOrderDto, @Req() req: { user: { email: string } }) {
+    return this.service.createOrder(dto, req.user.email);
   }
 
   @Get('lab-orders')

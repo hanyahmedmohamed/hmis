@@ -6,7 +6,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { cancelOrderCharge, chargeOrder } from '../billing/encounter';
 import { DoctorsService } from '../doctors/doctors.service';
 import { PatientsService } from '../patients/patients.service';
 import { CreateRadOrderDto } from './dto/create-rad-order.dto';
@@ -26,21 +27,27 @@ export class RadiologyService {
     @InjectRepository(RadiologyImage) private images: Repository<RadiologyImage>,
     private patientsService: PatientsService,
     private doctorsService: DoctorsService,
+    private dataSource: DataSource,
   ) {}
 
-  async createOrder(dto: CreateRadOrderDto) {
+  async createOrder(dto: CreateRadOrderDto, by: string) {
     const patient = await this.patientsService.findOne(dto.patientId);
     if (!patient) throw new NotFoundException('المريض غير موجود');
     const doctor = await this.doctorsService.findOne(dto.doctorId);
-    return this.orders.save(
-      this.orders.create({
+    return this.dataSource.transaction(async (m) => {
+      const [svc] = await m.query(`SELECT "id", "name", "category" FROM "price_list" WHERE "id" = $1 AND "category" = 'أشعة'`, [dto.serviceId]);
+      if (!svc) throw new BadRequestException('اختار خدمة أشعة من قايمة الأسعار');
+      const order = await m.save(m.create(RadiologyOrder, {
         patient,
         doctor,
         modality: dto.modality,
         bodyPart: dto.bodyPart,
         clinicalNotes: dto.clinicalNotes ?? null,
-      }),
-    );
+      }));
+      await m.query('UPDATE "radiology_orders" SET "serviceId" = $2 WHERE "id" = $1', [order.id, svc.id]);
+      await chargeOrder(this.dataSource, m, patient.id, svc, { radOrderId: order.id }, by);
+      return order;
+    });
   }
 
   findOrders(status?: string) {
@@ -103,6 +110,9 @@ export class RadiologyService {
       throw new BadRequestException('مينفعش تلغي طلب اتنفّذ أو اتلغى');
     }
     order.status = RadOrderStatus.Cancelled;
-    return this.orders.save(order);
+    return this.dataSource.transaction(async (m) => {
+      await cancelOrderCharge(m, 'radOrderId', id);
+      return m.save(order);
+    });
   }
 }

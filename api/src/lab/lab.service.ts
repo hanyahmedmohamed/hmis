@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
+import { cancelOrderCharge, chargeOrder } from '../billing/encounter';
 import { DoctorsService } from '../doctors/doctors.service';
 import { PatientsService } from '../patients/patients.service';
 import { CreateLabOrderDto } from './dto/create-lab-order.dto';
@@ -50,7 +51,7 @@ export class LabService {
 
   // ---------- الطلبات ----------
 
-  async createOrder(dto: CreateLabOrderDto) {
+  async createOrder(dto: CreateLabOrderDto, by: string) {
     const patient = await this.patientsService.findOne(dto.patientId);
     if (!patient) throw new NotFoundException('المريض غير موجود');
     const doctor = await this.doctorsService.findOne(dto.doctorId);
@@ -60,10 +61,22 @@ export class LabService {
       throw new NotFoundException('تحليل غير موجود في الطلب');
     }
 
-    const items = tests.map((test) =>
-      this.dataSource.manager.create(LabOrderItem, { test }),
-    );
-    return this.orders.save(this.orders.create({ patient, doctor, items }));
+    // طلب لكل تحليل، عشان كل واحد يتحاسب ويتلغي لوحده
+    return this.dataSource.transaction(async (m) => {
+      const created: LabOrder[] = [];
+      for (const test of tests) {
+        const [svc] = await m.query(
+          `SELECT s."id", s."name", s."category" FROM "price_list" s
+           WHERE s."id" = (SELECT "serviceId" FROM "lab_tests" WHERE "id" = $1) OR (s."name" = $2 AND s."category" = 'تحاليل')
+           ORDER BY (s."id" = (SELECT "serviceId" FROM "lab_tests" WHERE "id" = $1)) DESC NULLS LAST LIMIT 1`,
+          [test.id, test.name]);
+        if (!svc) throw new BadRequestException(`التحليل "${test.name}" مالوش سعر في قايمة الأسعار`);
+        const order = await m.save(m.create(LabOrder, { patient, doctor, items: [m.create(LabOrderItem, { test })] }));
+        await chargeOrder(this.dataSource, m, patient.id, svc, { labOrderId: order.id }, by);
+        created.push(order);
+      }
+      return created;
+    });
   }
 
   findOrders(status?: string) {
@@ -134,6 +147,9 @@ export class LabService {
       throw new BadRequestException('مينفعش تلغي طلب اتنفّذ أو اتلغى');
     }
     order.status = LabOrderStatus.Cancelled;
-    return this.orders.save(order);
+    return this.dataSource.transaction(async (m) => {
+      await cancelOrderCharge(m, 'labOrderId', id);
+      return m.save(order);
+    });
   }
 }

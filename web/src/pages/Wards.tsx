@@ -143,13 +143,31 @@ export default function Wards() {
     }
   }
 
+  async function handleMoney(id: string, kind: 'deposits' | 'refunds') {
+    setError('');
+    setMsg('');
+    try {
+      const { data } = await api.get(`/admissions/${id}/deposits`);
+      const value = prompt(`الرصيد تحت الحساب: ${data.balance}\n${kind === 'deposits' ? 'المبلغ المدفوع' : 'المبلغ المرتجع'}:`);
+      if (!value) return;
+      const res = await api.post(`/admissions/${id}/${kind}`, { amount: Number(value) });
+      setMsg(`تم. إيصال رقم ${res.data.number} بمبلغ ${res.data.amount}`);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   async function handleDischarge(id: string) {
     if (!confirm('تأكيد خروج المريض وإنشاء فاتورة الإقامة؟')) return;
     setError('');
     setMsg('');
     try {
       const res = await api.post(`/admissions/${id}/discharge`, {});
-      setMsg(`تم الخروج. الفاتورة ${res.data.invoice.number} بإجمالي ${res.data.invoice.total}`);
+      const { applied, surplus, due } = res.data.deposit;
+      setMsg(`تم الخروج. الفاتورة ${res.data.invoice.number} بإجمالي ${res.data.invoice.total}. اتخصم ${applied}، الباقي على المريض ${due}`);
+      if (Number(surplus) > 0 && confirm(`للمريض فايض ${surplus}. تسجل رده دلوقتي؟`)) {
+        await api.post(`/admissions/${id}/refunds`, { amount: Number(surplus) });
+      }
       load();
     } catch (err) {
       setError(errorText(err));
@@ -254,6 +272,12 @@ export default function Wards() {
                   </td>
                   <td>
                     <button onClick={() => showStatement(a)}>الحساب</button>{' '}
+                    {(user?.role === 'admin' || user?.role === 'receptionist') && (
+                      <>
+                        <button onClick={() => handleMoney(a.id, 'deposits')}>تحت الحساب</button>{' '}
+                        <button onClick={() => handleMoney(a.id, 'refunds')}>رد</button>{' '}
+                      </>
+                    )}
                     <button onClick={() => handleDischarge(a.id)} style={{ color: '#dc2626', background: 'none', border: '1px solid #dc2626', borderRadius: 6, cursor: 'pointer' }}>
                       خروج
                     </button>

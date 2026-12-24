@@ -3,5 +3,6 @@ const EXEMPT = ['/', '/stock', '/permissions', '/store-permissions', '/reports',
 
 export function canOpen(path: string, can: (p: string) => boolean) {
   const clean = path.replace(/\/+$/, '') || '/';
-  return EXEMPT.includes(clean) || can(`screen.${clean.slice(1).replace(/\//g, '-')}`);
+  if (clean.startsWith('/finance')) return can('screen.finance');
+  return EXEMPT.includes(clean) || can(clean.startsWith('/hr/') ? 'screen.hr' : `screen.${clean.slice(1).replace(/\//g, '-')}`);
 }

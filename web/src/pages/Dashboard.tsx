@@ -51,6 +51,7 @@ export default function Dashboard() {
         ['/insurance', 'التأمين', desk],
         ['/claims', 'مطالبات التأمين', desk],
         ['/accounts', 'الحسابات', can('accounts.manage')],
+        ['/finance', 'المالية', can('accounts.manage')],
         ['/payroll', 'المرتبات', can('payroll.manage')],
         ['/categories', 'أقسام الخدمات', can('prices.manage')],
         ['/catalog', 'دليل الخدمات', can('prices.manage')],

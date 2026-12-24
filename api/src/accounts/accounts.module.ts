@@ -24,7 +24,8 @@ export class AccountsController {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? '')) throw new BadRequestException('شهر غير صحيح');
     const [totals] = await this.db.query(
       `SELECT
-        (SELECT COALESCE(SUM("amount"), 0) FROM "payments" WHERE to_char("paidAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Cairo', 'YYYY-MM') = $1) AS "patients",
+        (SELECT COALESCE(SUM("amount"), 0) FROM "payments" WHERE "method" <> 'deposit' AND to_char("paidAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Cairo', 'YYYY-MM') = $1)
+        + (SELECT COALESCE(SUM(CASE WHEN "kind" = 'refund' THEN -"amount" ELSE "amount" END), 0) FROM "receipts" WHERE to_char("createdAt" AT TIME ZONE 'Africa/Cairo', 'YYYY-MM') = $1) AS "patients",
         (SELECT COALESCE(SUM("insurerShare"), 0) FROM "invoices" WHERE to_char("insurerCollectedAt", 'YYYY-MM') = $1 AND "status" <> 'void') AS "insurers",
         (SELECT COALESCE(SUM("amount"), 0) FROM "inv_payments" WHERE to_char("createdAt" AT TIME ZONE 'Africa/Cairo', 'YYYY-MM') = $1) AS "suppliers",
         (SELECT COALESCE(SUM("amount"), 0) FROM "expenses" WHERE to_char("date", 'YYYY-MM') = $1) AS "expenses"`,

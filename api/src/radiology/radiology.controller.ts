@@ -62,8 +62,8 @@ export class RadiologyController {
 
   @Post('radiology-orders')
   @Roles(Role.Admin, Role.Doctor)
-  create(@Body() dto: CreateRadOrderDto) {
-    return this.service.createOrder(dto);
+  create(@Body() dto: CreateRadOrderDto, @Req() req: { user: { email: string } }) {
+    return this.service.createOrder(dto, req.user.email);
   }
 
   @Get('radiology-orders')

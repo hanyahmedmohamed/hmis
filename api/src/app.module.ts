@@ -1,3 +1,4 @@
+import { FinanceModule } from './finance/finance.module';
 import { HrModule } from './hr/hr.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { VisitsModule } from './visits/visits.module';
@@ -67,7 +68,7 @@ import { AttendanceModule } from './attendance/attendance.module';
     SurgeryModule,
     ReportsModule,
     EmployeesModule,
-    AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
+    FinanceModule, AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_INTERCEPTOR, useClass: ScreenInterceptor }],

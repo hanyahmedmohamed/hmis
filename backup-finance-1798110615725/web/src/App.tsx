@@ -1,0 +1,174 @@
+import EmployeeFile from './pages/EmployeeFile';
+import Hr from './pages/Hr';
+import './lang';
+import Categories from './pages/Categories';
+import Catalog from './pages/Catalog';
+import Companies from './pages/Companies';
+import { PatientReturns, SuggestedPurchases } from './pages/StockExtras';
+import Prices from './pages/Prices';
+import Accounts from './pages/Accounts';
+import Visits from './pages/Visits';
+import Purchases from './pages/Purchases';
+import Inventory from './pages/Inventory';
+import Claims from './pages/Claims';
+import Insurance from './pages/Insurance';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { canOpen } from './screens';
+import type { ReactNode } from 'react';
+import { AuthProvider, useAuth } from './AuthContext';
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+import Patients from './pages/Patients';
+import Doctors from './pages/Doctors';
+import Appointments from './pages/Appointments';
+import Invoices from './pages/Invoices';
+import Audit from './pages/Audit';
+import Wards from './pages/Wards';
+import Rooms from './pages/Rooms';
+import Pharmacy from './pages/Pharmacy';
+import Lab from './pages/Lab';
+import Radiology from './pages/Radiology';
+import BloodBank from './pages/BloodBank';
+import Surgery from './pages/Surgery';
+import Reports from './pages/Reports';
+import Attendance from './pages/Attendance';
+import Permissions from './pages/Permissions';
+import Payroll from './pages/Payroll';
+import Employees from './pages/Employees';
+import AttendanceReport from './pages/AttendanceReport';
+import Stores from './pages/Stores';
+import Items from './pages/Items';
+import Issues from './pages/Issues';
+import StorePermissions from './pages/StorePermissions';
+import PurchaseRequests from './pages/PurchaseRequests';
+import PricingTiers from './pages/PricingTiers';
+import PurchaseOrders from './pages/PurchaseOrders';
+import Returns from './pages/Returns';
+import StockMenu from './pages/StockMenu';
+import Consignments from './pages/Consignments';
+import Custody from './pages/Custody';
+import StockReports from './pages/StockReports';
+import Adjustments from './pages/Adjustments';
+import SupplierAccounts from './pages/SupplierAccounts';
+import PatientOrders from './pages/PatientOrders';
+import PatientDispense from './pages/PatientDispense';
+import ItemsImport from './pages/ItemsImport';
+import GoodsVoucher from './pages/GoodsVoucher';
+import Suppliers from './pages/Suppliers';
+import IssuesDispense from './pages/IssuesDispense';
+import Clinics from './pages/Clinics';
+import Charges from './pages/Charges';
+
+function Protected({
+  children,
+  any,
+  adminOnly,
+}: {
+  children: ReactNode;
+  any?: string[];
+  adminOnly?: boolean;
+}) {
+  const { user, ready, can } = useAuth();
+  const { pathname } = useLocation();
+  if (!user) return <Navigate to="/login" replace />;
+  if (!ready) return <p style={{ padding: 24 }}>جارٍ التحميل...</p>;
+  if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />;
+  if (any && !any.some(can)) return <Navigate to="/" replace />;
+  if (!canOpen(pathname, can)) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+export const attendancePerms = [
+  'attendance.view',
+  'attendance.record',
+  'attendance.edit',
+  'overtime.approve',
+];
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<Protected><Dashboard /></Protected>} />
+          <Route path="/patients" element={<Protected><Patients /></Protected>} />
+          <Route path="/doctors" element={<Protected><Doctors /></Protected>} />
+          <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
+          <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
+          
+          <Route path="/wards" element={<Protected><Wards /></Protected>} />
+          <Route path="/rooms" element={<Protected adminOnly><Rooms /></Protected>} />
+          <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />
+          <Route path="/lab" element={<Protected><Lab /></Protected>} />
+          <Route path="/radiology" element={<Protected><Radiology /></Protected>} />
+          <Route path="/surgery" element={<Protected><Surgery /></Protected>} />
+        
+          <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
+          <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
+          <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />
+          <Route path="/attendance/report" element={<Protected any={['attendance.view', 'overtime.approve']}><AttendanceReport /></Protected>} />
+          <Route path="/employees" element={<Protected any={['employees.manage', 'schedule.manage']}><Employees /></Protected>} />
+          <Route path="/employee-file" element={<Protected any={['employees.manage']}><EmployeeFile /></Protected>} />
+          <Route path="/hr/:type" element={<Protected any={['employees.manage']}><Hr /></Protected>} />
+          <Route path="/payroll" element={<Protected any={['payroll.manage']}><Payroll /></Protected>} />
+          <Route path="/insurance" element={<Protected><Insurance /></Protected>} />
+          <Route path="/claims" element={<Protected><Claims /></Protected>} />
+          <Route path="/inventory" element={<Protected any={['inventory.manage']}><Inventory /></Protected>} />
+          <Route path="/purchases" element={<Protected any={['inventory.manage', 'purchase.approve']}><Purchases /></Protected>} />
+          <Route path="/visits" element={<Protected><Visits /></Protected>} />
+          <Route path="/accounts" element={<Protected any={['accounts.manage']}><Accounts /></Protected>} />
+          <Route path="/prices" element={<Protected><Prices /></Protected>} />
+          <Route path="/companies" element={<Protected any={['prices.manage']}><Companies /></Protected>} />
+          <Route path="/catalog" element={<Protected any={['prices.manage']}><Catalog /></Protected>} />
+           <Route path="/categories" element={<Protected any={['prices.manage']}><Categories /></Protected>} />
+          <Route path="/stores" element={<Protected><Stores /></Protected>} />
+          <Route path="/items" element={<Protected any={['inventory.manage']}><Items /></Protected>} />
+<Route path="/issues" element={<Protected><Issues /></Protected>} />
+<Route path="/store-permissions" element={<Protected adminOnly><StorePermissions /></Protected>} />
+<Route path="/purchase-requests" element={<Protected><PurchaseRequests /></Protected>} />
+<Route path="/pricing-tiers" element={<Protected any={['accounts.manage', 'inventory.manage']}><PricingTiers /></Protected>} />
+<Route path="/purchase-orders" element={<Protected><PurchaseOrders /></Protected>} />
+<Route path="/returns" element={<Protected><Returns /></Protected>} />
+<Route path="/patient-returns" element={<Protected><PatientReturns /></Protected>} />
+<Route path="/suggested-purchases" element={<Protected><SuggestedPurchases /></Protected>} />
+<Route path="/consignments" element={<Protected><Consignments /></Protected>} />
+          <Route path="/custody" element={<Protected><Custody /></Protected>} />
+<Route path="/stock" element={<Protected><StockMenu /></Protected>} />
+<Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
+<Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />
+<Route path="/supplier-accounts" element={<Protected any={['accounts.manage']}><SupplierAccounts /></Protected>} />
+<Route path="/orders-out" element={<Protected><PatientOrders kind="outpatient" /></Protected>} />
+<Route path="/orders-in" element={<Protected><PatientOrders kind="inpatient" /></Protected>} />
+<Route path="/items-import" element={<Protected><ItemsImport /></Protected>} />
+<Route path="/goods-voucher" element={<Protected><GoodsVoucher /></Protected>} />
+<Route path="/suppliers" element={<Protected any={['inventory.manage']}><Suppliers /></Protected>} />
+<Route path="/dispense" element={<Protected><PatientDispense /></Protected>} />
+<Route path="/issues-dispense" element={<Protected><IssuesDispense /></Protected>} />
+<Route path="/clinics" element={<Protected><Clinics /></Protected>} />
+<Route path="/charges-out" element={<Protected><Charges kind="outpatient" /></Protected>} />
+<Route path="/charges-in" element={<Protected><Charges kind="inpatient" /></Protected>} />
+<Route path="/reports" element={<Protected adminOnly><Reports /></Protected>} />
+<Route path="/audit" element={<Protected adminOnly><Audit /></Protected>} />
+
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+       
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
+
+
+
+
+
+
+
+
+
+
+
+
+

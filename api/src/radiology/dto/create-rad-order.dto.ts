@@ -8,6 +8,9 @@ export class CreateRadOrderDto {
   @IsUUID()
   doctorId: string;
 
+  @IsUUID()
+  serviceId: string;
+
   @IsEnum(Modality)
   modality: Modality;
 

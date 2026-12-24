@@ -45,6 +45,15 @@ export default function Radiology() {
   const [oDoctor, setODoctor] = useState('');
   const [oModality, setOModality] = useState('xray');
   const [oPart, setOPart] = useState('');
+  const [oService, setOService] = useState('');
+  const [search, setSearch] = useState('');
+  const [services, setServices] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!canOrder) return;
+    api.get('/charges/services', { params: { category: 'أشعة', q: search } })
+      .then((r) => setServices(r.data))
+      .catch((err) => setError(errorText(err)));
+  }, [search, canOrder]);
 
   const [findings, setFindings] = useState<Record<string, string>>({});
   const [impression, setImpression] = useState<Record<string, string>>({});
@@ -86,8 +95,9 @@ export default function Radiology() {
   function addOrder(e: FormEvent) {
     e.preventDefault();
     run(async () => {
-      await api.post('/radiology-orders', { patientId: oPatient, doctorId: oDoctor, modality: oModality, bodyPart: oPart });
+      await api.post('/radiology-orders', { patientId: oPatient, doctorId: oDoctor, modality: oModality, bodyPart: oPart, serviceId: oService });
       setOPart('');
+      setOService('');
     }, 'تم طلب الأشعة');
   }
 
@@ -133,6 +143,11 @@ export default function Radiology() {
                 {Object.entries(modalityNames).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
               <input style={{ ...input, marginTop: 6 }} placeholder="منطقة الجسم (صدر، ركبة...)" value={oPart} onChange={(e) => setOPart(e.target.value)} required minLength={2} />
+              <input style={{ ...input, marginTop: 6 }} placeholder="ابحث عن الخدمة في قايمة الأسعار" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <select style={{ ...input, marginTop: 6 }} value={oService} onChange={(e) => setOService(e.target.value)} required>
+                <option value="">اختر الخدمة (للحساب)</option>
+                {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
               <button style={btn}>طلب</button>
             </form>
           )}

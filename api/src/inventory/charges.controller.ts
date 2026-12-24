@@ -8,6 +8,7 @@ import { Role } from '../users/role.enum';
 import { PricesController } from './prices.controller';
 import { repriceCharges } from './reprice-charges';
 import { patientItems } from '../billing/unbilled';
+import { insurerShare } from '../billing/insurer';
 import { fromCents } from '../common/rules';
 
 const LAB = 'تحاليل';
@@ -127,7 +128,7 @@ export class ChargesController {
   @Roles(Role.Admin, Role.Receptionist)
   invoiceVisit(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.transaction(async (m) => {
-      const [v] = await m.query('SELECT "patientId" FROM "visits" WHERE "id" = $1 FOR UPDATE', [id]);
+      const [v] = await m.query('SELECT v."patientId", (SELECT co."isCash" FROM "companies" co WHERE co."id" = v."companyId") AS "isCash" FROM "visits" v WHERE v."id" = $1 FOR UPDATE', [id]);
       if (!v) throw new NotFoundException('الزيارة مش موجودة');
       const items = await patientItems(m, { visitId: id });
       const lines = [...items.charges, ...items.supplies, ...items.rx];
@@ -136,6 +137,10 @@ export class ChargesController {
       const [seq] = await m.query(`SELECT nextval('invoice_seq') AS "n"`);
       const number = `INV-${String(seq.n).padStart(8, '0')}`;
       const [inv] = await m.query('INSERT INTO "invoices" ("number", "patientId", "total") VALUES ($1, $2, $3) RETURNING "id"', [number, v.patientId, total]);
+      if (v.isCash !== false) {
+        const i = await insurerShare(m, v.patientId, lines.reduce((s, l) => s + l.quantity * l.unitCents, 0));
+        if (i.cents) await m.query('UPDATE "invoices" SET "insurerName" = $2, "insurerShare" = $3 WHERE "id" = $1', [inv.id, i.name, fromCents(i.cents)]);
+      }
       for (const l of lines) {
         await m.query('INSERT INTO "invoice_items" ("invoiceId", "description", "quantity", "unitPrice") VALUES ($1, $2, $3, $4)', [inv.id, l.description, l.quantity, fromCents(l.unitCents)]);
       }

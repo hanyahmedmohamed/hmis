@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { DoctorsService } from '../doctors/doctors.service';
+import { openAdmission, recentVisit } from '../billing/encounter';
 import { StockService } from '../inventory/stock.service';
 import { PatientsService } from '../patients/patients.service';
 import { AddBatchDto } from './dto/add-batch.dto';
@@ -141,9 +142,17 @@ export class PharmacyService {
         }),
       );
     }
-    return this.prescriptions.save(
-      this.prescriptions.create({ patient, doctor, items }),
-    );
+    // الروشتة لازم تتربط بزيارة عشان تنزل في الفاتورة
+    return this.dataSource.transaction(async (m) => {
+      if (await openAdmission(m, patient.id)) {
+        throw new BadRequestException('المريض داخلي، اصرف له من أوردرات المرضى');
+      }
+      const visit = await recentVisit(m, patient.id);
+      if (!visit) throw new BadRequestException('المريض مالوش زيارة مفتوحة، افتح زيارة الأول');
+      const rx = await m.save(m.create(Prescription, { patient, doctor, items }));
+      await m.query('UPDATE "prescriptions" SET "visitId" = $2 WHERE "id" = $1', [rx.id, visit.id]);
+      return rx;
+    });
   }
 
   findPrescriptions(status?: string) {

@@ -79,7 +79,10 @@ export class PurchasesController {
       if (o.drugId) {
         if (!d.batchNumber || !d.expiryDate) throw new BadRequestException('اكتب رقم الدفعة وتاريخ الصلاحية');
         if (d.expiryDate <= new Date().toISOString().slice(0, 10)) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
-        await m.query('INSERT INTO "drug_batches" ("drugId", "batchNumber", "quantity", "expiryDate") VALUES ($1, $2, $3, $4)', [o.drugId, d.batchNumber, o.qty, d.expiryDate]);
+        const [item] = await m.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [o.drugId]);
+        const [store] = await m.query(`SELECT "id" FROM "stores" WHERE "kind" = 'pharmacy' AND "isActive" LIMIT 1`);
+        if (!item || !store) throw new BadRequestException('الدواء أو مخزن الصيدلية مش متسجل في نظام المخازن');
+        await this.stock.move(m, { storeId: store.id, itemId: item.id, qty: o.qty, type: 'receipt', unitCost: Number(o.unitCost), batchNumber: d.batchNumber, expiryDate: d.expiryDate, refType: 'order', refId: o.id, byUser: req.user.email });
         await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = $1', [o.drugId, d.salePrice]);
       } else {
         const [main] = await m.query('SELECT "id" FROM "stores" WHERE "isMain"');
