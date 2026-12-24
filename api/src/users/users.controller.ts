@@ -14,6 +14,7 @@ import { SetPermissionsDto } from './dto/set-permissions.dto';
 import { Role } from './role.enum';
 import { UsersService } from './users.service';
 import { Permission } from './permission.enum';
+import { SCREEN_PERMISSIONS } from '../auth/screens';
 
 @Controller('users')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -29,7 +30,7 @@ export class UsersController {
     @Get('permissions')
   @Roles(Role.Admin)
   allPermissions() {
-    return Object.values(Permission);
+    return [...SCREEN_PERMISSIONS, ...Object.values(Permission)];
   }
 
   @Patch(':id/permissions')

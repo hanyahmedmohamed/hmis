@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { canOpen } from '../screens';
 
 type LinkItem = [to: string, label: string, show?: boolean];
 
@@ -61,7 +62,7 @@ export default function StockMenu() {
         <Link to="/">الرئيسية</Link>
       </header>
       {groups.map(([title, links]) => {
-        const shown = links.filter((l) => l[2] !== false);
+        const shown = links.filter((l) => l[2] !== false && canOpen(l[0], can));
         return (
           shown.length > 0 && (
             <section key={title} style={{ marginBottom: 16 }}>

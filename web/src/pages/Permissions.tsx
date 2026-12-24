@@ -11,6 +11,44 @@ interface U {
 }
 
 const labels: Record<string, string> = {
+  'screen.accounts': 'شاشة: الحسابات',
+  'screen.adjustments': 'شاشة: التسويات والجرد',
+  'screen.appointments': 'شاشة: المواعيد',
+  'screen.attendance': 'شاشة: الحضور والانصراف',
+  'screen.attendance-report': 'شاشة: تقرير الحضور',
+  'screen.bloodbank': 'شاشة: بنك الدم',
+  'screen.catalog': 'شاشة: دليل الخدمات',
+  'screen.categories': 'شاشة: أقسام الخدمات',
+  'screen.claims': 'شاشة: مطالبات التأمين',
+  'screen.companies': 'شاشة: الشركات',
+  'screen.dispense': 'شاشة: صرف للمرضى',
+  'screen.doctors': 'شاشة: الأطباء',
+  'screen.employees': 'شاشة: الموظفين والورديات',
+  'screen.insurance': 'شاشة: التأمين',
+  'screen.inventory': 'شاشة: المخازن (القديم)',
+  'screen.invoices': 'شاشة: الفواتير',
+  'screen.issues': 'شاشة: طلب صرف (مخزن / إدارة)',
+  'screen.issues-dispense': 'شاشة: صرف أذونات المخازن',
+  'screen.items': 'شاشة: الأصناف والتصنيفات وإضافة رصيد',
+  'screen.lab': 'شاشة: المعمل',
+  'screen.orders-in': 'شاشة: طلبات المقيمين',
+  'screen.orders-out': 'شاشة: طلبات العيادات الخارجية',
+  'screen.patients': 'شاشة: المرضى',
+  'screen.payroll': 'شاشة: المرتبات',
+  'screen.pharmacy': 'شاشة: الصيدلية',
+  'screen.prices': 'شاشة: قوائم الأسعار',
+  'screen.pricing-tiers': 'شاشة: شرائح تسعير المستلزمات',
+  'screen.purchase-orders': 'شاشة: أوامر التوريد والاستلام واعتماد الحسابات',
+  'screen.purchase-requests': 'شاشة: طلبات الشراء والاعتماد',
+  'screen.purchases': 'شاشة: أوامر الشراء (القديم)',
+  'screen.radiology': 'شاشة: الأشعة',
+  'screen.returns': 'شاشة: الارتجاع',
+  'screen.stock-reports': 'شاشة: تقارير المخازن',
+  'screen.stores': 'شاشة: المخازن والأرصدة والتحويلات',
+  'screen.supplier-accounts': 'شاشة: حسابات الموردين والدفعات',
+  'screen.surgery': 'شاشة: العمليات',
+  'screen.visits': 'شاشة: العيادات والطوارئ',
+  'screen.wards': 'شاشة: الأقسام والأسرّة',
   'employees.manage': 'إدارة الموظفين',
   'schedule.manage': 'إدارة جداول الورديات',
   'attendance.record': 'تسجيل الحضور والانصراف',
@@ -68,7 +106,7 @@ export default function Permissions() {
   const current = users.find((u) => u.id === userId);
 
   return (
-    <div dir="rtl" style={{ minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+    <div dir="rtl" style={{ fontFamily: 'sans-serif', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
       <header style={{ background: '#2563eb', color: 'white', padding: '14px 24px', display: 'flex', justifyContent: 'space-between' }}>
         <strong>إدارة الصلاحيات</strong>
         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>

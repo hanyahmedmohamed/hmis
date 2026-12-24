@@ -8,6 +8,8 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { ScreenInterceptor } from './auth/screen.interceptor';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
 import { PatientsModule } from './patients/patients.module';
@@ -68,7 +70,7 @@ import { AttendanceModule } from './attendance/attendance.module';
     AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_INTERCEPTOR, useClass: ScreenInterceptor }],
 })
 export class AppModule {}
 

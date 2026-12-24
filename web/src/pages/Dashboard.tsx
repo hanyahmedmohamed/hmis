@@ -1,6 +1,7 @@
 import { hrTypes } from './hrTypes';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { canOpen } from '../screens';
 
 type LinkItem = [to: string, label: string, show?: boolean];
 
@@ -95,7 +96,7 @@ export default function Dashboard() {
       </header>
       <main style={{ padding: 24, display: 'grid', gap: 20 }}>
         {groups.map(([title, links]) => {
-          const shown = links.filter((l) => l[2] !== false);
+          const shown = links.filter((l) => l[2] !== false && canOpen(l[0], can));
           return (
             shown.length > 0 && (
               <section key={title}>

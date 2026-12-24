@@ -12,7 +12,8 @@ import Purchases from './pages/Purchases';
 import Inventory from './pages/Inventory';
 import Claims from './pages/Claims';
 import Insurance from './pages/Insurance';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { canOpen } from './screens';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import Login from './pages/Login';
@@ -68,10 +69,12 @@ function Protected({
   adminOnly?: boolean;
 }) {
   const { user, ready, can } = useAuth();
+  const { pathname } = useLocation();
   if (!user) return <Navigate to="/login" replace />;
   if (!ready) return <p style={{ padding: 24 }}>جارٍ التحميل...</p>;
   if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />;
   if (any && !any.some(can)) return <Navigate to="/" replace />;
+  if (!canOpen(pathname, can)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 

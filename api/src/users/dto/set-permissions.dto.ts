@@ -1,9 +1,10 @@
-import { ArrayUnique, IsArray, IsEnum } from 'class-validator';
+import { ArrayUnique, IsArray, IsIn } from 'class-validator';
 import { Permission } from '../permission.enum';
+import { SCREEN_PERMISSIONS } from '../../auth/screens';
 
 export class SetPermissionsDto {
   @IsArray()
   @ArrayUnique()
-  @IsEnum(Permission, { each: true })
-  permissions: Permission[];
+  @IsIn([...Object.values(Permission), ...SCREEN_PERMISSIONS], { each: true })
+  permissions: string[];
 }
