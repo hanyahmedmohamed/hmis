@@ -6,3 +6,5 @@ context.txt
 context2.txt
 dist/
 collected.txt
+
+api/uploads/
