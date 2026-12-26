@@ -1,3 +1,4 @@
+import { missingForDischarge } from './clearances';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
@@ -341,6 +342,10 @@ export class WardsService implements OnModuleInit {
       if (admission.dischargedAt) {
         throw new BadRequestException('المريض خرج بالفعل');
       }
+
+      const [gate] = await manager.query('SELECT "dischargeOrder", "clearances" FROM "admissions" WHERE "id" = $1', [admissionId]);
+      const missing = missingForDischarge(gate.dischargeOrder, gate.clearances);
+      if (missing) throw new BadRequestException(missing);
 
       const now = new Date();
       const statement = await this.statement(admission, now, manager);

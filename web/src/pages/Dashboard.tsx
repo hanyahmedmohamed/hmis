@@ -44,6 +44,7 @@ export default function Dashboard() {
         ['/cancellations', 'الإلغاء والمستردات'],
         ['/cashier-out', 'خزينة المرضى الخارجي'],
         ['/cashier-in', 'خزينة المرضى الداخلي'],
+        ['/discharge', 'أمر الخروج واعتمادات الإدارات'],
         ['/orders-in', 'طلبات المقيمين'],
         ['/dispense', 'صرف للمرضى'],
         ['/issues-dispense', 'صرف أذونات المخازن'],
