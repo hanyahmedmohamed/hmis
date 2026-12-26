@@ -62,6 +62,7 @@ import IssuesDispense from './pages/IssuesDispense';
 import Clinics from './pages/Clinics';
 import Charges from './pages/Charges';
 import Cancellations from './pages/Cancellations';
+import { CashierIn, CashierOut } from './pages/Cashier';
 import SurgeryRegistration from './pages/SurgeryRegistration';
 
 function Protected({
@@ -141,6 +142,8 @@ export default function App() {
 <Route path="/patient-returns" element={<Protected><PatientReturns /></Protected>} />
 <Route path="/suggested-purchases" element={<Protected><SuggestedPurchases /></Protected>} />
 <Route path="/cancellations" element={<Protected><Cancellations /></Protected>} />
+<Route path="/cashier-out" element={<Protected><CashierOut /></Protected>} />
+<Route path="/cashier-in" element={<Protected><CashierIn /></Protected>} />
 <Route path="/consignments" element={<Protected><Consignments /></Protected>} />
           <Route path="/custody" element={<Protected><Custody /></Protected>} />
 <Route path="/stock" element={<Protected><StockMenu /></Protected>} />

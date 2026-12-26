@@ -30,6 +30,7 @@ import { SupplierAccountsController } from './supplier-accounts.controller';
 import { PatientOrdersController } from './patient-orders.controller';
 import { ChargesController } from './charges.controller';
 import { CancellationsController } from './cancellations.controller';
+import { CashierController } from './cashier.controller';
 import { StockExtrasController } from './stock-extras.controller';
 import { CustodyController } from './custody.controller';
 
@@ -112,7 +113,7 @@ export class InventoryController {
 import { MoreStockReportsController } from './more-stock-reports';
 
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, CashierController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
 
   providers: [StockService],
   exports: [StockService],
