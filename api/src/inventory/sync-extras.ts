@@ -11,7 +11,7 @@ interface Row {
 // بيعيد حساب سطور خصم الباكدج والخدمة الطبية لزيارة أو دخول. المدفوع واللي في فاتورة مبيتلمسش
 export async function syncExtras(m: EntityManager, refId: string) {
   const ref = '("visitId" = $1 OR "admissionId" = $1)';
-  await m.query(`DELETE FROM "patient_charges" WHERE ${ref} AND "parentId" IS NOT NULL AND "status" <> 'paid' AND "invoiceId" IS NULL`, [refId]);
+  await m.query(`DELETE FROM "patient_charges" WHERE ${ref} AND "parentId" IS NOT NULL AND "status" <> 'paid' AND "invoiceId" IS NULL AND "refundReceiptId" IS NULL`, [refId]);
   const rows: Row[] = await m.query(`SELECT * FROM "patient_charges" WHERE ${ref} AND "status" <> 'cancelled' ORDER BY "createdAt", "id" FOR UPDATE`, [refId]);
   const parents = rows.filter((r) => !r.parentId);
 

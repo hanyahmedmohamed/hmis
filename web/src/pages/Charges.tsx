@@ -76,7 +76,9 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
     } catch (e) { setMsg(errMsg(e)); }
   }
   async function cancel(id: string) {
-    try { await api.patch(`/charges/${id}/cancel`); setMsg('تم الإلغاء'); loadCharges(); } catch (e) { setMsg(errMsg(e)); }
+    const reason = window.prompt('سبب الإلغاء:')?.trim();
+    if (!reason) return;
+    try { await api.patch(`/charges/${id}/cancel`, { reason }); setMsg('تم الإلغاء'); loadCharges(); } catch (e) { setMsg(errMsg(e)); }
   }
   async function setPayer(companyId: string) {
     if (live.some((c) => c.status === 'unpaid') && !window.confirm('هيتعاد تسعير البنود غير المدفوعة بقايمة الدافع الجديد. تكمل؟')) return;

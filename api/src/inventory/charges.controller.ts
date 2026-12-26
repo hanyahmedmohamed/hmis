@@ -88,7 +88,7 @@ export class ChargesController {
     return this.db.query(
       `SELECT a."id", p."fullName", p."mrn", a."dischargedAt" AS "at"
        FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId"
-       WHERE a."dischargedAt" > now() - interval '90 days' ORDER BY a."dischargedAt" DESC LIMIT 200`,
+       WHERE a."dischargedAt" > now() - interval '90 days' AND a."cancelledAt" IS NULL ORDER BY a."dischargedAt" DESC LIMIT 200`,
     );
   }
 
@@ -298,7 +298,7 @@ export class ChargesController {
 
   @Patch(':id/cancel')
   @Roles(...STAFF)
-  cancel(@Param('id', ParseUUIDPipe) id: string) {
+  cancel(@Param('id', ParseUUIDPipe) id: string, @Body() d: { reason?: string }, @Req() req: U) {
     return this.db.transaction(async (m) => {
       const [c] = await m.query('SELECT * FROM "patient_charges" WHERE "id" = $1 FOR UPDATE', [id]);
       if (!c) throw new NotFoundException('البند مش موجود');
@@ -316,7 +316,8 @@ export class ChargesController {
         if (o.status !== 'ordered') throw new BadRequestException('الأشعة اتنفذت، مينفعش تتلغي');
         await m.query(`UPDATE "radiology_orders" SET "status" = 'cancelled' WHERE "id" = $1`, [c.radOrderId]);
       }
-      await m.query(`UPDATE "patient_charges" SET "status" = 'cancelled' WHERE "id" = $1`, [id]);
+      await m.query(`UPDATE "patient_charges" SET "status" = 'cancelled', "cancelReason" = $2, "cancelledBy" = $3, "cancelledAt" = now() WHERE "id" = $1`,
+        [id, String(d?.reason ?? '').slice(0, 300) || null, req.user.email]);
       await syncExtras(m, c.visitId ?? c.admissionId);
       return { ok: true };
     });

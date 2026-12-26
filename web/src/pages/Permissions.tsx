@@ -64,6 +64,7 @@ const labels: Record<string, string> = {
   'screen.clinics': 'شاشة: العيادات وجداول الأطباء',
   'screen.charges-out': 'شاشة: حساب مريض — الخارجي',
   'screen.charges-in': 'شاشة: حساب مريض — الداخلي',
+  'screen.cancellations': 'شاشة: الإلغاء والمستردات',
   'employees.manage': 'إدارة الموظفين',
   'schedule.manage': 'إدارة جداول الورديات',
   'attendance.record': 'تسجيل الحضور والانصراف',
