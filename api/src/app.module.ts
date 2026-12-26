@@ -24,7 +24,9 @@ import { LabModule } from './lab/lab.module';
 import { RadiologyModule } from './radiology/radiology.module';
 import { BloodbankModule } from './bloodbank/bloodbank.module';
 import { SurgeryModule } from './surgery/surgery.module';
+import { FinancialReportsModule } from './financial-reports/financial-reports.module';
 import { ReportsModule } from './reports/reports.module';
+import { PatientReportsModule } from './patient-reports/patient-reports.module';
 import { EmployeesModule } from './employees/employees.module';
 import { AttendanceModule } from './attendance/attendance.module';
 
@@ -67,6 +69,8 @@ import { AttendanceModule } from './attendance/attendance.module';
     BloodbankModule,
     SurgeryModule,
     ReportsModule,
+    PatientReportsModule,
+    FinancialReportsModule,
     EmployeesModule,
     FinanceModule, AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
   ],

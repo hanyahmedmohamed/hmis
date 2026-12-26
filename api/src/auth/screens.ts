@@ -24,6 +24,8 @@ export const SCREEN_PERMISSIONS: string[] = [
   'screen.orders-in',
   'screen.orders-out',
   'screen.patients',
+  'screen.patient-reports',
+  'screen.financial-reports',
   'screen.payroll',
   'screen.pharmacy',
   'screen.prices',
@@ -54,6 +56,8 @@ export const SCREEN_PERMISSIONS: string[] = [
 ];
 
 const ROUTES: [method: string, path: string, screens: string[]][] = [
+  ['GET', '/financial-reports', ['screen.financial-reports']],
+  ['GET', '/financial-reports/:x', ['screen.financial-reports']],
   ['GET', '/finance', ['screen.finance']],
   ['POST', '/finance', ['screen.finance']],
   ['PATCH', '/finance/:x', ['screen.finance']],
@@ -173,7 +177,9 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/patient-orders/options', ['screen.dispense', 'screen.orders-in', 'screen.orders-out']],
   ['GET', '/patient-profile/:x', ['screen.visits']],
   ['PUT', '/patient-profile/:x', ['screen.visits']],
-  ['GET', '/patients', ['screen.appointments', 'screen.bloodbank', 'screen.insurance', 'screen.invoices', 'screen.lab', 'screen.patients', 'screen.pharmacy', 'screen.radiology', 'screen.surgery', 'screen.visits', 'screen.wards']],
+  ['GET', '/patient-reports', ['screen.patient-reports']],
+  ['GET', '/patient-reports/:x', ['screen.patient-reports']],
+  ['GET', '/patients', ['screen.patient-reports', 'screen.appointments', 'screen.bloodbank', 'screen.insurance', 'screen.invoices', 'screen.lab', 'screen.patients', 'screen.pharmacy', 'screen.radiology', 'screen.surgery', 'screen.visits', 'screen.wards']],
   ['POST', '/patients', ['screen.patients']],
   ['PATCH', '/patients/:x/blood-type', ['screen.bloodbank']],
   ['GET', '/payroll', ['screen.payroll']],
@@ -227,6 +233,8 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/stock-reports/consumption', ['screen.stock-reports']],
   ['GET', '/stock-reports/expiry', ['screen.stock-reports']],
   ['GET', '/stock-reports/options', ['screen.stock-reports']],
+  ['GET', '/stock-reports/more', ['screen.stock-reports']],
+  ['GET', '/stock-reports/more/:x', ['screen.stock-reports']],
   ['GET', '/stores', ['screen.items', 'screen.stock-reports', 'screen.stores']],
   ['POST', '/stores', ['screen.stores']],
   ['GET', '/stores/:x/stock', ['screen.stores']],

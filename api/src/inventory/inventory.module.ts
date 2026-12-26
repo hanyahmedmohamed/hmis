@@ -108,8 +108,10 @@ export class InventoryController {
   }
 }
 
+import { MoreStockReportsController } from './more-stock-reports';
+
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
 
   providers: [StockService],
   exports: [StockService],

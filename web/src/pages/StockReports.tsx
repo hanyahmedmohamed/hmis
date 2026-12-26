@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import MoreStockReports from './MoreStockReports';
 
 interface Opt { id: string; name: string }
-type Tab = 'card' | 'balances' | 'expiry' | 'consumption';
+type Tab = 'card' | 'balances' | 'expiry' | 'consumption' | 'more';
 type Row = Record<string, string | number | boolean | null>;
 
 const TYPE: Record<string, string> = {
@@ -63,11 +64,12 @@ export default function StockReports() {
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
       <div style={{ marginBottom: 8 }}>
-        {([['balances', 'أرصدة المخزن'], ['card', 'كارت الصنف'], ['expiry', 'الصلاحية'], ['consumption', 'استهلاك الإدارات']] as [Tab, string][]).map(([k, l]) => (
+        {([['balances', 'أرصدة المخزن'], ['card', 'كارت الصنف'], ['expiry', 'الصلاحية'], ['consumption', 'استهلاك الإدارات'], ['more', 'تقارير إضافية']] as [Tab, string][]).map(([k, l]) => (
           <button key={k} onClick={() => { setTab(k); setRows([]); }} style={{ marginLeft: 6, fontWeight: tab === k ? 'bold' : 'normal' }}>{l}</button>
         ))}
       </div>
 
+      {tab === 'more' ? <MoreStockReports stores={stores} /> : (<>
       <div>
         {needStore && (
           <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
@@ -130,6 +132,7 @@ export default function StockReports() {
         )}
       </table>
       {total !== null && rows.length > 0 && <p><b>إجمالي القيمة: {total.toFixed(2)}</b></p>}
+      </>)}
     </div>
   );
 }

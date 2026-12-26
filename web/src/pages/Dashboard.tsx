@@ -16,6 +16,7 @@ export default function Dashboard() {
       'المرضى والعيادات',
       [
         ['/patients', 'المرضى'],
+        ['/patient-reports', 'تقارير المرضى'],
         ['/visits', 'العيادات والطوارئ'],
         ['/appointments', 'المواعيد'],
         ['/doctors', 'الأطباء'],
@@ -53,6 +54,7 @@ export default function Dashboard() {
         ['/claims', 'مطالبات التأمين', desk],
         ['/accounts', 'الحسابات', can('accounts.manage')],
         ['/finance', 'المالية', can('accounts.manage')],
+        ['/financial-reports', 'التقارير المالية', can('accounts.manage')],
         ['/payroll', 'المرتبات', can('payroll.manage')],
         ['/categories', 'أقسام الخدمات', can('prices.manage')],
         ['/catalog', 'دليل الخدمات', can('prices.manage')],

@@ -12,6 +12,8 @@ interface U {
 
 const labels: Record<string, string> = {
   'screen.finance': 'شاشة: المالية',
+  'screen.patient-reports': 'شاشة: تقارير المرضى',
+  'screen.financial-reports': 'شاشة: التقارير المالية',
   'screen.accounts': 'شاشة: الحسابات',
   'screen.adjustments': 'شاشة: التسويات والجرد',
   'screen.appointments': 'شاشة: المواعيد',

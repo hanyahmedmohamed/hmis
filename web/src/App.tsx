@@ -20,6 +20,8 @@ import { AuthProvider, useAuth } from './AuthContext';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Patients from './pages/Patients';
+import FinancialReports from './pages/FinancialReports';
+import PatientReports from './pages/PatientReports';
 import Doctors from './pages/Doctors';
 import Appointments from './pages/Appointments';
 import Invoices from './pages/Invoices';
@@ -154,6 +156,8 @@ export default function App() {
 <Route path="/charges-out" element={<Protected><Charges kind="outpatient" /></Protected>} />
 <Route path="/charges-in" element={<Protected><Charges kind="inpatient" /></Protected>} />
 <Route path="/reports" element={<Protected adminOnly><Reports /></Protected>} />
+<Route path="/patient-reports" element={<Protected><PatientReports /></Protected>} />
+<Route path="/financial-reports" element={<Protected any={['accounts.manage']}><FinancialReports /></Protected>} />
 <Route path="/audit" element={<Protected adminOnly><Audit /></Protected>} />
 
 

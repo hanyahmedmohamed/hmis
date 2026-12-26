@@ -1,0 +1,600 @@
+diff --git a/api/src/app.module.ts b/api/src/app.module.ts
+index 81787ea..d428cb9 100644
+--- a/api/src/app.module.ts
++++ b/api/src/app.module.ts
+@@ -25,6 +25,7 @@ import { RadiologyModule } from './radiology/radiology.module';
+ import { BloodbankModule } from './bloodbank/bloodbank.module';
+ import { SurgeryModule } from './surgery/surgery.module';
+ import { ReportsModule } from './reports/reports.module';
++import { PatientReportsModule } from './patient-reports/patient-reports.module';
+ import { EmployeesModule } from './employees/employees.module';
+ import { AttendanceModule } from './attendance/attendance.module';
+ 
+@@ -67,6 +68,7 @@ import { AttendanceModule } from './attendance/attendance.module';
+     BloodbankModule,
+     SurgeryModule,
+     ReportsModule,
++    PatientReportsModule,
+     EmployeesModule,
+     FinanceModule, AttendanceModule, HrModule, InventoryModule, VisitsModule, AccountsModule,
+   ],
+diff --git a/api/src/audit/audit.interceptor.ts b/api/src/audit/audit.interceptor.ts
+index 42d5639..60b263f 100644
+--- a/api/src/audit/audit.interceptor.ts
++++ b/api/src/audit/audit.interceptor.ts
+@@ -24,6 +24,8 @@ function shouldLog(method: string, path: string) {
+   if (path.startsWith('/audit')) return false;
+   if (path.startsWith('/auth/me')) return false;
+   if (method !== 'GET') return true;
++  // تقارير المرضى فيها بيانات حساسة، بنسجّل كل مين شغّل إيه
++  if (path.startsWith('/patient-reports/')) return true;
+   return /^\/patients\/[^/]+$/.test(path);
+ }
+ 
+diff --git a/api/src/auth/screens.ts b/api/src/auth/screens.ts
+index 9c6b490..cbcae30 100644
+--- a/api/src/auth/screens.ts
++++ b/api/src/auth/screens.ts
+@@ -24,6 +24,7 @@ export const SCREEN_PERMISSIONS: string[] = [
+   'screen.orders-in',
+   'screen.orders-out',
+   'screen.patients',
++  'screen.patient-reports',
+   'screen.payroll',
+   'screen.pharmacy',
+   'screen.prices',
+@@ -173,7 +174,9 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
+   ['GET', '/patient-orders/options', ['screen.dispense', 'screen.orders-in', 'screen.orders-out']],
+   ['GET', '/patient-profile/:x', ['screen.visits']],
+   ['PUT', '/patient-profile/:x', ['screen.visits']],
+-  ['GET', '/patients', ['screen.appointments', 'screen.bloodbank', 'screen.insurance', 'screen.invoices', 'screen.lab', 'screen.patients', 'screen.pharmacy', 'screen.radiology', 'screen.surgery', 'screen.visits', 'screen.wards']],
++  ['GET', '/patient-reports', ['screen.patient-reports']],
++  ['GET', '/patient-reports/:x', ['screen.patient-reports']],
++  ['GET', '/patients', ['screen.patient-reports', 'screen.appointments', 'screen.bloodbank', 'screen.insurance', 'screen.invoices', 'screen.lab', 'screen.patients', 'screen.pharmacy', 'screen.radiology', 'screen.surgery', 'screen.visits', 'screen.wards']],
+   ['POST', '/patients', ['screen.patients']],
+   ['PATCH', '/patients/:x/blood-type', ['screen.bloodbank']],
+   ['GET', '/payroll', ['screen.payroll']],
+diff --git a/api/src/patient-reports/definitions.ts b/api/src/patient-reports/definitions.ts
+new file mode 100644
+index 0000000..3a51df4
+--- /dev/null
++++ b/api/src/patient-reports/definitions.ts
+@@ -0,0 +1,272 @@
++import { Role } from '../users/role.enum';
++
++export interface Filters {
++  from?: string;
++  to?: string;
++  gender?: string;
++  companyId?: string;
++  patientId?: string;
++}
++
++export type FilterName = 'dates' | 'gender' | 'company' | 'patient';
++
++export interface Report {
++  title: string;
++  roles: Role[];
++  filters: FilterName[];
++  sql: (w: Where) => string;
++}
++
++const { Admin, Doctor, Nurse, Receptionist } = Role;
++const ALL = [Admin, Doctor, Nurse, Receptionist];
++const CLINICAL = [Admin, Doctor, Nurse];
++const DESK = [Admin, Receptionist];
++
++// كل القيم بتروح للقاعدة كـ parameters، مفيش أي قيمة من المستخدم بتتلزق في الـ SQL
++export class Where {
++  readonly params: string[] = [];
++  constructor(private f: Filters) {}
++
++  private p(value: string) {
++    this.params.push(value);
++    return `$${this.params.length}`;
++  }
++
++  // من / إلى بتوقيت القاهرة
++  dates(col: string) {
++    let s = '';
++    const day = `(${col}::timestamptz AT TIME ZONE 'Africa/Cairo')::date`;
++    if (this.f.from) s += ` AND ${day} >= ${this.p(this.f.from)}::date`;
++    if (this.f.to) s += ` AND ${day} <= ${this.p(this.f.to)}::date`;
++    return s;
++  }
++
++  // فلاتر المريض (الجدول لازم يكون اسمه p)
++  patient(companyCol = 'p."companyId"') {
++    let s = '';
++    if (this.f.gender) s += ` AND p."gender" = ${this.p(this.f.gender)}`;
++    if (this.f.companyId) s += ` AND ${companyCol} = ${this.p(this.f.companyId)}::uuid`;
++    return s;
++  }
++
++  patientId() {
++    return `${this.p(this.f.patientId ?? '')}::uuid`;
++  }
++}
++
++const local = (col: string) => `to_char(${col}::timestamptz AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD HH24:MI')`;
++const PATIENT = `p."mrn" AS "رقم الملف", p."fullName" AS "المريض"`;
++const AGE = `date_part('year', age(p."dob"))::int`;
++const GENDER = `CASE p."gender" WHEN 'M' THEN 'ذكر' ELSE 'أنثى' END`;
++const DOCTOR = (alias: string) =>
++  `(SELECT u."fullName" FROM "doctors" d JOIN "users" u ON u.id = d."userId" WHERE d.id = ${alias})`;
++const BED = `LEFT JOIN "beds" b ON b.id = a."bedId"
++  LEFT JOIN "rooms" r ON r.id = b."roomId"
++  LEFT JOIN "floors" f ON f.id = r."floorId"
++  LEFT JOIN "wards" wd ON wd.id = b."wardId"`;
++const PLACE = `concat_ws(' - ', COALESCE(f."name", wd."name"), r."name", b."number")`;
++
++export const REPORTS: Record<string, Report> = {
++  register: {
++    title: 'سجل المرضى',
++    roles: ALL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, ${GENDER} AS "النوع", ${AGE} AS "السن", p."nationalId" AS "رقم الهوية",
++        p."phone" AS "الموبايل", p."address" AS "العنوان", p."details"->>'nationality' AS "الجنسية",
++        p."details"->>'referralSource' AS "مصدر الإحالة", c."name" AS "جهة التعاقد",
++        CASE WHEN p."isVip" THEN 'نعم' ELSE '' END AS "VIP", ${local('p."createdAt"')} AS "تاريخ التسجيل"
++      FROM "patients" p LEFT JOIN "companies" c ON c.id = p."companyId"
++      WHERE TRUE ${w.dates('p."createdAt"')} ${w.patient()}
++      ORDER BY p."createdAt" DESC`,
++  },
++
++  demographics: {
++    title: 'التوزيع الديموغرافي',
++    roles: ALL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `WITH base AS (
++        SELECT ${GENDER} AS gender,
++          CASE WHEN ${AGE} < 1 THEN 'أقل من سنة' WHEN ${AGE} < 15 THEN '1 - 14' WHEN ${AGE} < 25 THEN '15 - 24'
++               WHEN ${AGE} < 45 THEN '25 - 44' WHEN ${AGE} < 65 THEN '45 - 64' ELSE '65 فأكثر' END AS age_group,
++          p."details"->>'nationality' AS nationality, p."details"->>'referralSource' AS referral,
++          p."details"->>'maritalStatus' AS marital, c."name" AS company
++        FROM "patients" p LEFT JOIN "companies" c ON c.id = p."companyId"
++        WHERE TRUE ${w.dates('p."createdAt"')} ${w.patient()}
++      )
++      SELECT x.label AS "البيان", COALESCE(NULLIF(x.val, ''), 'غير مسجل') AS "القيمة", COUNT(*)::int AS "العدد",
++        ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY x.label), 1)::float AS "النسبة %"
++      FROM base CROSS JOIN LATERAL (VALUES
++        ('النوع', gender), ('الفئة العمرية', age_group), ('الجنسية', nationality),
++        ('مصدر الإحالة', referral), ('الحالة الاجتماعية', marital), ('جهة التعاقد', company)) AS x(label, val)
++      GROUP BY 1, 2 ORDER BY 1, 3 DESC`,
++  },
++
++  visits: {
++    title: 'زيارات العيادات والطوارئ',
++    roles: CLINICAL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('v."createdAt"')} AS "التاريخ", ${PATIENT},
++        CASE v."type" WHEN 'emergency' THEN 'طوارئ' ELSE 'عيادة' END AS "النوع", cl."name" AS "العيادة",
++        v."triage" AS "الفرز", v."complaint" AS "الشكوى", v."diagnosis" AS "التشخيص",
++        CASE v."status" WHEN 'done' THEN 'تم الكشف' WHEN 'waiting' THEN 'في الانتظار' ELSE v."status" END AS "الحالة"
++      FROM "visits" v JOIN "patients" p ON p.id = v."patientId" LEFT JOIN "clinics" cl ON cl.id = v."clinicId"
++      WHERE TRUE ${w.dates('v."createdAt"')} ${w.patient('COALESCE(v."companyId", p."companyId")')}
++      ORDER BY v."createdAt" DESC`,
++  },
++
++  frequent: {
++    title: 'المرضى المترددين (أكثر من زيارة)',
++    roles: ALL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, p."phone" AS "الموبايل", COUNT(*)::int AS "عدد الزيارات",
++        COUNT(*) FILTER (WHERE v."type" = 'emergency')::int AS "منها طوارئ", ${local('MAX(v."createdAt")')} AS "آخر زيارة"
++      FROM "visits" v JOIN "patients" p ON p.id = v."patientId"
++      WHERE TRUE ${w.dates('v."createdAt"')} ${w.patient()}
++      GROUP BY p.id HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC`,
++  },
++
++  appointments: {
++    title: 'مواعيد المرضى',
++    roles: ALL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('a."startsAt"')} AS "الموعد", ${PATIENT}, p."phone" AS "الموبايل",
++        ${DOCTOR('a."doctorId"')} AS "الطبيب",
++        CASE a."status" WHEN 'booked' THEN 'محجوز' WHEN 'completed' THEN 'تم' ELSE 'ملغي' END AS "الحالة"
++      FROM "appointments" a JOIN "patients" p ON p.id = a."patientId"
++      WHERE TRUE ${w.dates('a."startsAt"')} ${w.patient()}
++      ORDER BY a."startsAt" DESC`,
++  },
++
++  inpatients: {
++    title: 'المرضى المقيمين حالياً',
++    roles: ALL,
++    filters: ['gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, ${AGE} AS "السن", ${PLACE} AS "المكان", a."reason" AS "سبب الدخول",
++        c."name" AS "جهة التعاقد", ${local('a."admittedAt"')} AS "تاريخ الدخول",
++        ((now() AT TIME ZONE 'Africa/Cairo')::date - (a."admittedAt" AT TIME ZONE 'Africa/Cairo')::date) AS "أيام الإقامة"
++      FROM "admissions" a JOIN "patients" p ON p.id = a."patientId" ${BED}
++        LEFT JOIN "companies" c ON c.id = COALESCE(a."companyId", p."companyId")
++      WHERE a."dischargedAt" IS NULL ${w.patient('COALESCE(a."companyId", p."companyId")')}
++      ORDER BY a."admittedAt"`,
++  },
++
++  admissions: {
++    title: 'حركة الدخول والخروج (بتاريخ الدخول)',
++    roles: ALL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, ${PLACE} AS "المكان", a."reason" AS "سبب الدخول",
++        ${local('a."admittedAt"')} AS "الدخول", ${local('a."dischargedAt"')} AS "الخروج",
++        ((COALESCE(a."dischargedAt", now()) AT TIME ZONE 'Africa/Cairo')::date - (a."admittedAt" AT TIME ZONE 'Africa/Cairo')::date) AS "أيام الإقامة"
++      FROM "admissions" a JOIN "patients" p ON p.id = a."patientId" ${BED}
++      WHERE TRUE ${w.dates('a."admittedAt"')} ${w.patient('COALESCE(a."companyId", p."companyId")')}
++      ORDER BY a."admittedAt" DESC`,
++  },
++
++  surgeries: {
++    title: 'عمليات المرضى',
++    roles: CLINICAL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('s."startsAt"')} AS "الميعاد", ${PATIENT}, s."procedure" AS "العملية",
++        ${DOCTOR('s."surgeonId"')} AS "الجراح", t."name" AS "غرفة العمليات",
++        CASE s."anesthesia" WHEN 'general' THEN 'كلي' WHEN 'spinal' THEN 'نصفي' WHEN 'local' THEN 'موضعي' ELSE 'بدون' END AS "التخدير",
++        CASE s."status" WHEN 'scheduled' THEN 'مجدولة' WHEN 'in_progress' THEN 'جارية' WHEN 'completed' THEN 'تمت' ELSE 'ملغاة' END AS "الحالة"
++      FROM "surgeries" s JOIN "patients" p ON p.id = s."patientId" LEFT JOIN "theatres" t ON t.id = s."theatreId"
++      WHERE TRUE ${w.dates('s."startsAt"')} ${w.patient()}
++      ORDER BY s."startsAt" DESC`,
++  },
++
++  abnormalLabs: {
++    title: 'نتائج التحاليل غير الطبيعية',
++    roles: CLINICAL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('i."resultAt"')} AS "تاريخ النتيجة", ${PATIENT}, t."name" AS "التحليل",
++        i."value"::float AS "النتيجة", t."unit" AS "الوحدة", concat_ws(' - ', i."refMin"::float, i."refMax"::float) AS "المعدل الطبيعي",
++        ${DOCTOR('o."doctorId"')} AS "الطبيب"
++      FROM "lab_order_items" i JOIN "lab_orders" o ON o.id = i."orderId" JOIN "lab_tests" t ON t.id = i."testId"
++        JOIN "patients" p ON p.id = o."patientId"
++      WHERE i."abnormal" AND o."status" <> 'cancelled' ${w.dates('i."resultAt"')} ${w.patient()}
++      ORDER BY i."resultAt" DESC`,
++  },
++
++  pendingOrders: {
++    title: 'طلبات المعمل والأشعة المعلقة',
++    roles: CLINICAL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('o."createdAt"')} AS "تاريخ الطلب", ${PATIENT}, o.kind AS "القسم", o.what AS "المطلوب",
++        CASE WHEN o."released" THEN 'نعم' ELSE 'لا' END AS "ظاهر للقسم"
++      FROM (
++        SELECT l."patientId", l."createdAt", l."released", 'معمل' AS kind,
++          (SELECT string_agg(t."name", '، ') FROM "lab_order_items" i JOIN "lab_tests" t ON t.id = i."testId" WHERE i."orderId" = l.id) AS what
++        FROM "lab_orders" l WHERE l."status" = 'ordered'
++        UNION ALL
++        SELECT "patientId", "createdAt", "released", 'أشعة', concat_ws(' - ', "modality"::text, "bodyPart")
++        FROM "radiology_orders" WHERE "status" = 'ordered'
++      ) o JOIN "patients" p ON p.id = o."patientId"
++      WHERE TRUE ${w.dates('o."createdAt"')} ${w.patient()}
++      ORDER BY o."createdAt"`,
++  },
++
++  prescriptions: {
++    title: 'أدوية المرضى (الروشتات)',
++    roles: CLINICAL,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${local('r."createdAt"')} AS "التاريخ", ${PATIENT}, d."name" AS "الدواء", i."quantity" AS "الكمية",
++        i."instructions" AS "التعليمات", ${DOCTOR('r."doctorId"')} AS "الطبيب",
++        CASE r."status" WHEN 'pending' THEN 'معلقة' WHEN 'dispensed' THEN 'تم الصرف' ELSE 'ملغاة' END AS "الحالة"
++      FROM "prescription_items" i JOIN "prescriptions" r ON r.id = i."prescriptionId" JOIN "drugs" d ON d.id = i."drugId"
++        JOIN "patients" p ON p.id = r."patientId"
++      WHERE TRUE ${w.dates('r."createdAt"')} ${w.patient()}
++      ORDER BY r."createdAt" DESC`,
++  },
++
++  chronic: {
++    title: 'الحساسية والأمراض المزمنة',
++    roles: CLINICAL,
++    filters: ['gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, ${AGE} AS "السن", p."bloodType" AS "فصيلة الدم", pr."allergies" AS "الحساسية",
++        pr."chronic" AS "الأمراض المزمنة", pr."medications" AS "الأدوية المستمرة"
++      FROM "patient_profiles" pr JOIN "patients" p ON p.id = pr."patientId"
++      WHERE concat(pr."allergies", pr."chronic", pr."medications") <> '' ${w.patient()}
++      ORDER BY p."fullName"`,
++  },
++
++  debts: {
++    title: 'مديونيات المرضى (من الفواتير)',
++    roles: DESK,
++    filters: ['dates', 'gender', 'company'],
++    sql: (w) => `SELECT ${PATIENT}, p."phone" AS "الموبايل", COUNT(*)::int AS "فواتير مفتوحة",
++        SUM(i."total" - i."insurerShare" - i."paid")::float AS "المستحق على المريض",
++        ${local('MIN(i."createdAt")')} AS "أقدم فاتورة",
++        ((now() AT TIME ZONE 'Africa/Cairo')::date - (MIN(i."createdAt")::timestamptz AT TIME ZONE 'Africa/Cairo')::date) AS "عمر الدين (يوم)"
++      FROM "invoices" i JOIN "patients" p ON p.id = i."patientId"
++      WHERE i."status" <> 'void' AND i."total" - i."insurerShare" - i."paid" > 0 ${w.dates('i."createdAt"')} ${w.patient()}
++      GROUP BY p.id ORDER BY 5 DESC`,
++  },
++
++  medicalFile: {
++    title: 'الملف الطبي الكامل لمريض',
++    roles: CLINICAL,
++    filters: ['patient', 'dates'],
++    sql: (w) => {
++      const id = w.patientId();
++      return `SELECT ${local('x.at')} AS "التاريخ", x.kind AS "النوع", x.details AS "التفاصيل"
++      FROM (
++        SELECT "createdAt"::timestamptz AS at, CASE "type" WHEN 'emergency' THEN 'طوارئ' ELSE 'زيارة عيادة' END AS kind,
++          concat_ws(' | ', 'الشكوى: ' || "complaint", 'التشخيص: ' || "diagnosis", 'العلاج: ' || "treatment") AS details
++        FROM "visits" WHERE "patientId" = ${id}
++        UNION ALL SELECT "startsAt", 'موعد', "status"::text FROM "appointments" WHERE "patientId" = ${id}
++        UNION ALL SELECT "admittedAt", 'دخول', concat_ws(' | ', "reason", 'الخروج: ' || ${local('"dischargedAt"')})
++          FROM "admissions" WHERE "patientId" = ${id}
++        UNION ALL SELECT "startsAt", 'عملية', concat_ws(' | ', "procedure", "status"::text) FROM "surgeries" WHERE "patientId" = ${id}
++        UNION ALL SELECT o."createdAt"::timestamptz, 'تحليل', concat_ws(' ', t."name", COALESCE(i."value"::float::text, '(بدون نتيجة)'), t."unit",
++            CASE WHEN i."abnormal" THEN '(غير طبيعي)' END, CASE WHEN o."status" = 'cancelled' THEN '(ملغي)' END)
++          FROM "lab_orders" o JOIN "lab_order_items" i ON i."orderId" = o.id JOIN "lab_tests" t ON t.id = i."testId" WHERE o."patientId" = ${id}
++        UNION ALL SELECT "createdAt"::timestamptz, 'أشعة', concat_ws(' | ', "modality"::text || ' ' || "bodyPart", "impression",
++            CASE WHEN "status" = 'cancelled' THEN 'ملغي' END) FROM "radiology_orders" WHERE "patientId" = ${id}
++        UNION ALL SELECT r."createdAt"::timestamptz, 'روشتة', concat_ws(' | ', d."name" || ' × ' || i."quantity", i."instructions",
++            CASE WHEN r."status" = 'cancelled' THEN 'ملغاة' END)
++          FROM "prescriptions" r JOIN "prescription_items" i ON i."prescriptionId" = r.id JOIN "drugs" d ON d.id = i."drugId" WHERE r."patientId" = ${id}
++      ) x WHERE TRUE ${w.dates('x.at')} ORDER BY x.at DESC`;
++    },
++  },
++};
+diff --git a/api/src/patient-reports/patient-reports.controller.ts b/api/src/patient-reports/patient-reports.controller.ts
+new file mode 100644
+index 0000000..13169db
+--- /dev/null
++++ b/api/src/patient-reports/patient-reports.controller.ts
+@@ -0,0 +1,53 @@
++import { BadRequestException, Controller, ForbiddenException, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
++import { AuthGuard } from '@nestjs/passport';
++import { IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
++import { DataSource } from 'typeorm';
++import { Roles } from '../auth/roles.decorator';
++import { RolesGuard } from '../auth/roles.guard';
++import { Role } from '../users/role.enum';
++import { REPORTS, Where } from './definitions';
++
++const DAY = /^\d{4}-\d{2}-\d{2}$/;
++const LIMIT = 5000;
++
++export class ReportQuery {
++  @IsOptional() @Matches(DAY) from?: string;
++  @IsOptional() @Matches(DAY) to?: string;
++  @IsOptional() @IsIn(['M', 'F']) gender?: string;
++  @IsOptional() @IsUUID() companyId?: string;
++  @IsOptional() @IsUUID() patientId?: string;
++}
++
++type U = { user: { role: Role } };
++
++@Controller('patient-reports')
++@UseGuards(AuthGuard('jwt'), RolesGuard)
++@Roles(Role.Admin, Role.Doctor, Role.Nurse, Role.Receptionist)
++export class PatientReportsController {
++  constructor(private db: DataSource) {}
++
++  // التقارير المسموحة لدور المستخدم + قايمة الشركات للفلتر
++  @Get()
++  async options(@Req() req: U) {
++    const reports = Object.entries(REPORTS)
++      .filter(([, r]) => r.roles.includes(req.user.role))
++      .map(([key, r]) => ({ key, title: r.title, filters: r.filters }));
++    const companies = await this.db.query('SELECT "id", "name" FROM "companies" ORDER BY "name"');
++    return { reports, companies };
++  }
++
++  @Get(':key')
++  async run(@Param('key') key: string, @Query() q: ReportQuery, @Req() req: U) {
++    const report = Object.hasOwn(REPORTS, key) ? REPORTS[key] : undefined;
++    if (!report) throw new NotFoundException('التقرير غير موجود');
++    if (!report.roles.includes(req.user.role)) throw new ForbiddenException('التقرير ده مش متاح لدورك');
++    if (report.filters.includes('patient') && !q.patientId) throw new BadRequestException('اختار المريض الأول');
++
++    const where = new Where(q);
++    const rows: Record<string, unknown>[] = await this.db.query(
++      `SELECT * FROM (${report.sql(where)}) report LIMIT ${LIMIT + 1}`,
++      where.params,
++    );
++    return { rows: rows.slice(0, LIMIT), truncated: rows.length > LIMIT };
++  }
++}
+diff --git a/api/src/patient-reports/patient-reports.module.ts b/api/src/patient-reports/patient-reports.module.ts
+new file mode 100644
+index 0000000..4dce65f
+--- /dev/null
++++ b/api/src/patient-reports/patient-reports.module.ts
+@@ -0,0 +1,5 @@
++import { Module } from '@nestjs/common';
++import { PatientReportsController } from './patient-reports.controller';
++
++@Module({ controllers: [PatientReportsController] })
++export class PatientReportsModule {}
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index 84055a5..0a240c4 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -20,6 +20,7 @@ import { AuthProvider, useAuth } from './AuthContext';
+ import Login from './pages/Login';
+ import Dashboard from './pages/Dashboard';
+ import Patients from './pages/Patients';
++import PatientReports from './pages/PatientReports';
+ import Doctors from './pages/Doctors';
+ import Appointments from './pages/Appointments';
+ import Invoices from './pages/Invoices';
+@@ -154,6 +155,7 @@ export default function App() {
+ <Route path="/charges-out" element={<Protected><Charges kind="outpatient" /></Protected>} />
+ <Route path="/charges-in" element={<Protected><Charges kind="inpatient" /></Protected>} />
+ <Route path="/reports" element={<Protected adminOnly><Reports /></Protected>} />
++<Route path="/patient-reports" element={<Protected><PatientReports /></Protected>} />
+ <Route path="/audit" element={<Protected adminOnly><Audit /></Protected>} />
+ 
+ 
+diff --git a/web/src/pages/Dashboard.tsx b/web/src/pages/Dashboard.tsx
+index 51e7d8c..2fe8050 100644
+--- a/web/src/pages/Dashboard.tsx
++++ b/web/src/pages/Dashboard.tsx
+@@ -16,6 +16,7 @@ export default function Dashboard() {
+       'المرضى والعيادات',
+       [
+         ['/patients', 'المرضى'],
++        ['/patient-reports', 'تقارير المرضى'],
+         ['/visits', 'العيادات والطوارئ'],
+         ['/appointments', 'المواعيد'],
+         ['/doctors', 'الأطباء'],
+diff --git a/web/src/pages/PatientReports.tsx b/web/src/pages/PatientReports.tsx
+new file mode 100644
+index 0000000..5b84043
+--- /dev/null
++++ b/web/src/pages/PatientReports.tsx
+@@ -0,0 +1,146 @@
++import { useEffect, useState } from 'react';
++import { Link } from 'react-router-dom';
++import * as XLSX from 'xlsx';
++import { api } from '../api';
++
++interface Report { key: string; title: string; filters: string[] }
++interface Opt { id: string; name: string }
++interface Patient { id: string; mrn: string; fullName: string }
++type Row = Record<string, string | number | null>;
++
++const errMsg = (err: unknown) => {
++  const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
++  return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
++};
++
++export default function PatientReports() {
++  const [reports, setReports] = useState<Report[]>([]);
++  const [companies, setCompanies] = useState<Opt[]>([]);
++  const [key, setKey] = useState('');
++  const [f, setF] = useState({ from: '', to: '', gender: '', companyId: '' });
++  const [search, setSearch] = useState('');
++  const [found, setFound] = useState<Patient[]>([]);
++  const [patientId, setPatientId] = useState('');
++  const [rows, setRows] = useState<Row[] | null>(null);
++  const [msg, setMsg] = useState('');
++  const [busy, setBusy] = useState(false);
++
++  const report = reports.find((r) => r.key === key);
++  const has = (name: string) => !!report?.filters.includes(name);
++  const columns = rows?.length ? Object.keys(rows[0]) : [];
++
++  useEffect(() => {
++    api.get('/patient-reports').then((r) => {
++      setReports(r.data.reports);
++      setCompanies(r.data.companies);
++      setKey(r.data.reports[0]?.key ?? '');
++      if (!r.data.reports.length) setMsg('مفيش تقارير متاحة لدورك');
++    }).catch((e) => setMsg(errMsg(e)));
++  }, []);
++
++  // أي تغيير في الفلاتر بيمسح النتيجة القديمة علشان متتصدرش بالغلط
++  function change(patch: Partial<typeof f>) {
++    setF({ ...f, ...patch });
++    setRows(null);
++  }
++
++  async function findPatients() {
++    setMsg(''); setRows(null); setPatientId('');
++    if (!search.trim()) return setMsg('اكتب اسم المريض أو رقم الملف');
++    try {
++      const list: Patient[] = (await api.get('/patients', { params: { search } })).data;
++      setFound(list);
++      if (list.length === 1) setPatientId(list[0].id);
++      if (!list.length) setMsg('مفيش مريض بالبيانات دي');
++    } catch (e) { setMsg(errMsg(e)); }
++  }
++
++  async function run() {
++    if (!report) return;
++    if (has('patient') && !patientId) return setMsg('دوّر على المريض واختاره الأول');
++    if (f.from && f.to && f.from > f.to) return setMsg('تاريخ البداية بعد تاريخ النهاية');
++    const params: Record<string, string> = {};
++    if (has('dates')) { if (f.from) params.from = f.from; if (f.to) params.to = f.to; }
++    if (has('gender') && f.gender) params.gender = f.gender;
++    if (has('company') && f.companyId) params.companyId = f.companyId;
++    if (has('patient')) params.patientId = patientId;
++    setBusy(true); setMsg(''); setRows(null);
++    try {
++      const { data } = await api.get(`/patient-reports/${report.key}`, { params });
++      setRows(data.rows);
++      if (data.truncated) setMsg(`النتيجة أكبر من ${data.rows.length} سطر، ضيّق الفلاتر`);
++    } catch (e) { setMsg(errMsg(e)); }
++    setBusy(false);
++  }
++
++  function exportExcel() {
++    if (!report || !rows?.length) return;
++    const book = XLSX.utils.book_new();
++    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'report');
++    book.Workbook = { Views: [{ RTL: true }] };
++    XLSX.writeFile(book, `${report.key}-${new Date().toISOString().slice(0, 10)}.xlsx`);
++  }
++
++  return (
++    <div className="page" dir="rtl">
++      <header className="page-top">
++        <h1>تقارير المرضى</h1>
++        <Link to="/">الرئيسية</Link>
++      </header>
++
++      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
++        <select value={key} disabled={busy} onChange={(e) => { setKey(e.target.value); setRows(null); setMsg(''); }}>
++          {reports.map((r) => <option key={r.key} value={r.key}>{r.title}</option>)}
++        </select>
++        {has('patient') && (
++          <>
++            <input placeholder="اسم المريض أو رقم الملف" value={search} onChange={(e) => setSearch(e.target.value)}
++              onKeyDown={(e) => { if (e.key === 'Enter') findPatients(); }} />
++            <button onClick={findPatients}>بحث</button>
++            {found.length > 0 && (
++              <select value={patientId} onChange={(e) => { setPatientId(e.target.value); setRows(null); }}>
++                <option value="">اختار المريض</option>
++                {found.map((p) => <option key={p.id} value={p.id}>{p.mrn} - {p.fullName}</option>)}
++              </select>
++            )}
++          </>
++        )}
++        {has('dates') && (
++          <>
++            <label>من <input type="date" value={f.from} onChange={(e) => change({ from: e.target.value })} /></label>
++            <label>إلى <input type="date" value={f.to} onChange={(e) => change({ to: e.target.value })} /></label>
++          </>
++        )}
++        {has('gender') && (
++          <select value={f.gender} onChange={(e) => change({ gender: e.target.value })}>
++            <option value="">كل الأنواع</option>
++            <option value="M">ذكر</option>
++            <option value="F">أنثى</option>
++          </select>
++        )}
++        {has('company') && (
++          <select value={f.companyId} onChange={(e) => change({ companyId: e.target.value })}>
++            <option value="">كل جهات التعاقد</option>
++            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
++          </select>
++        )}
++        <button onClick={run} disabled={busy || !report}>{busy ? 'جارٍ التحميل...' : 'عرض'}</button>
++        <button onClick={exportExcel} disabled={!rows?.length}>تصدير Excel</button>
++      </div>
++
++      <p style={{ color: '#2563eb' }} role="status">{msg}</p>
++      {rows && <p>{rows.length ? `عدد السطور: ${rows.length}` : 'مفيش بيانات بالفلاتر دي'}</p>}
++
++      {columns.length > 0 && (
++        <div style={{ overflowX: 'auto' }}>
++          <table style={{ width: '100%', textAlign: 'right' }}>
++            <thead><tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
++            <tbody>{rows!.map((r, i) => (
++              <tr key={i}>{columns.map((c) => <td key={c}>{r[c]}</td>)}</tr>
++            ))}</tbody>
++          </table>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/web/src/pages/Permissions.tsx b/web/src/pages/Permissions.tsx
+index 01e9678..537eca5 100644
+--- a/web/src/pages/Permissions.tsx
++++ b/web/src/pages/Permissions.tsx
+@@ -12,6 +12,7 @@ interface U {
+ 
+ const labels: Record<string, string> = {
+   'screen.finance': 'شاشة: المالية',
++  'screen.patient-reports': 'شاشة: تقارير المرضى',
+   'screen.accounts': 'شاشة: الحسابات',
+   'screen.adjustments': 'شاشة: التسويات والجرد',
+   'screen.appointments': 'شاشة: المواعيد',

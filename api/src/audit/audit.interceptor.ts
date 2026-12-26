@@ -24,6 +24,8 @@ function shouldLog(method: string, path: string) {
   if (path.startsWith('/audit')) return false;
   if (path.startsWith('/auth/me')) return false;
   if (method !== 'GET') return true;
+  // تقارير المرضى فيها بيانات حساسة، بنسجّل كل مين شغّل إيه
+  if (path.startsWith('/patient-reports/') || path.startsWith('/financial-reports/')) return true;
   return /^\/patients\/[^/]+$/.test(path);
 }
 
