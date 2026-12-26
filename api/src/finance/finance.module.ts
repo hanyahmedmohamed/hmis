@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPip
 import { AuthGuard } from '@nestjs/passport';
 import { IsArray, IsBoolean, IsDateString, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { FinanceSetupController } from './setup.controller';
 
 class RecordDto {
   @Matches(/^[a-z-]+$/) type: string;
@@ -79,5 +80,5 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController] })
+@Module({ controllers: [FinanceController, FinanceSetupController] })
 export class FinanceModule {}

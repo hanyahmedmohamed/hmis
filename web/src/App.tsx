@@ -64,6 +64,7 @@ import Charges from './pages/Charges';
 import Cancellations from './pages/Cancellations';
 import { CashierIn, CashierOut } from './pages/Cashier';
 import Discharge from './pages/Discharge';
+import FinanceSetup from './pages/FinanceSetup';
 import { VisitDesk, Followups, DoctorLeaves, StayReservations, Discounts, Approvals } from './pages/Desk';
 import SurgeryRegistration from './pages/SurgeryRegistration';
 
@@ -153,6 +154,12 @@ export default function App() {
 <Route path="/stay-reservations" element={<Protected><StayReservations /></Protected>} />
 <Route path="/discounts" element={<Protected><Discounts /></Protected>} />
 <Route path="/approvals" element={<Protected><Approvals /></Protected>} />
+<Route path="/fin-accounts" element={<Protected><FinanceSetup key="accounts" kind="accounts" /></Protected>} />
+<Route path="/cost-centers" element={<Protected><FinanceSetup key="cost-centers" kind="cost-centers" /></Protected>} />
+<Route path="/banks" element={<Protected><FinanceSetup key="banks" kind="banks" /></Protected>} />
+<Route path="/eta-codes" element={<Protected><FinanceSetup key="eta-codes" kind="eta-codes" /></Protected>} />
+<Route path="/deduction-accounts" element={<Protected><FinanceSetup key="deductions" kind="deductions" /></Protected>} />
+<Route path="/expense-accounts" element={<Protected><FinanceSetup key="expense-accounts" kind="expense-accounts" /></Protected>} />
 <Route path="/consignments" element={<Protected><Consignments /></Protected>} />
           <Route path="/custody" element={<Protected><Custody /></Protected>} />
 <Route path="/stock" element={<Protected><StockMenu /></Protected>} />
