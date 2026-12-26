@@ -5,7 +5,7 @@ export const PACKAGES = 'باكدجات';
 interface Row {
   id: string; kind: string; patientId: string; visitId: string | null; admissionId: string | null; companyId: string | null;
   serviceId: string | null; category: string; description: string; qty: number; unitPrice: string; feePct: string;
-  status: string; invoiceId: string | null; parentId: string | null; packageChargeId: string | null; createdBy: string;
+  status: string; invoiceId: string | null; parentId: string | null; packageChargeId: string | null; createdBy: string; discountPct: string;
 }
 
 // بيعيد حساب سطور خصم الباكدج والخدمة الطبية لزيارة أو دخول. المدفوع واللي في فاتورة مبيتلمسش
@@ -48,5 +48,8 @@ export async function syncExtras(m: EntityManager, refId: string) {
     }
     const fee = Math.round((unit * (p.qty - free) * Number(p.feePct)) / 100);
     if (fee > 0) await insert(p, `خدمة طبية ${p.category}: ${p.description}`, 1, fee, null);
+    // خصم المريض على الصافي (بعد الباكدج ومع الخدمة الطبية)
+    const discount = Math.round(((unit * (p.qty - free) + Math.max(fee, 0)) * Number(p.discountPct)) / 100);
+    if (discount > 0) await insert(p, `خصم ${Number(p.discountPct)}%: ${p.description}`, 1, -discount, null);
   }
 }

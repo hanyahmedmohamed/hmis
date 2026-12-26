@@ -57,6 +57,11 @@ export class AppointmentsService {
     }
     const endsAt = new Date(startsAt.getTime() + doctor.slotMinutes * 60_000);
 
+    const [leave] = await this.dataSource.query(
+      `SELECT 1 AS "x" FROM "doctor_leaves" WHERE "doctorId" = $1 AND ($2::timestamptz AT TIME ZONE 'Africa/Cairo')::date BETWEEN "fromDate" AND "toDate" LIMIT 1`,
+      [dto.doctorId, startsAt]);
+    if (leave) throw new BadRequestException('الدكتور معتذر في اليوم ده');
+
     // 1) الموعد جوه جدول الدكتور؟
     const start = cairoParts(startsAt);
     const end = cairoParts(endsAt);
