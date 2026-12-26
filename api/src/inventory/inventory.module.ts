@@ -1,3 +1,4 @@
+import { ItemSetupController } from './item-setup.controller';
 import { ListBaseController } from './list-base.controller';
 import { NamesController } from './names.controller';
 import { ListRulesController } from './list-rules.controller';
@@ -114,7 +115,7 @@ export class InventoryController {
 import { MoreStockReportsController } from './more-stock-reports';
 
 @Module({
-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, CashierController, DeskController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
+  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, CashierController, DeskController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController, ItemSetupController],
 
   providers: [StockService],
   exports: [StockService],

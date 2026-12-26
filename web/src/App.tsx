@@ -1,6 +1,7 @@
 import EmployeeFile from './pages/EmployeeFile';
 import Hr from './pages/Hr';
 import './lang';
+import { NameList, StoreFinancial, StoreItems, SupplierItems } from './pages/ItemSetup';
 import Categories from './pages/Categories';
 import Catalog from './pages/Catalog';
 import Companies from './pages/Companies';
@@ -162,6 +163,15 @@ export default function App() {
 <Route path="/expense-accounts" element={<Protected><FinanceSetup key="expense-accounts" kind="expense-accounts" /></Protected>} />
 <Route path="/consignments" element={<Protected><Consignments /></Protected>} />
           <Route path="/custody" element={<Protected><Custody /></Protected>} />
+<Route path="/item-financial-categories" element={<Protected><NameList key="financial" kind="financial" /></Protected>} />
+<Route path="/item-categories" element={<Protected><NameList key="categories" kind="categories" /></Protected>} />
+<Route path="/item-pricing-categories" element={<Protected><NameList key="pricing" kind="pricing" /></Protected>} />
+<Route path="/item-units" element={<Protected><NameList key="unit" kind="unit" /></Protected>} />
+<Route path="/store-items" element={<Protected><StoreItems /></Protected>} />
+<Route path="/supplier-items" element={<Protected><SupplierItems key="items" view="items" /></Protected>} />
+<Route path="/purchase-prices" element={<Protected><SupplierItems key="prices" view="prices" /></Protected>} />
+<Route path="/manufacturers" element={<Protected><NameList key="manufacturer" kind="manufacturer" /></Protected>} />
+<Route path="/store-financial" element={<Protected><StoreFinancial /></Protected>} />
 <Route path="/stock" element={<Protected><StockMenu /></Protected>} />
 <Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
 <Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />

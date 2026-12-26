@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post,
 import { AuthGuard } from '@nestjs/passport';
 import { plainToInstance } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Min, MinLength, validate } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { Permission } from '../users/permission.enum';
@@ -44,6 +44,14 @@ const values = (d: NewItemDto) => {
   };
   return COLS.map((c) => v[c] ?? null);
 };
+// أي قيمة جديدة (من الشاشة أو الإكسل) بتتضاف للقوائم، والمورد بيتربط بالصنف
+const register = async (m: EntityManager, itemId: string, d: NewItemDto) => {
+  const found = [['pricing', d.pricingCategory], ['unit', d.unit], ['unit', d.bigUnit], ['manufacturer', d.manufacturer]];
+  for (const [kind, name] of found) {
+    if (name?.trim()) await m.query('INSERT INTO "inv_lookups" ("kind", "name") VALUES ($1, $2) ON CONFLICT DO NOTHING', [kind, name]);
+  }
+  if (d.supplierId) await m.query('INSERT INTO "inv_item_suppliers" ("itemId", "supplierId") VALUES ($1, $2) ON CONFLICT DO NOTHING', [itemId, d.supplierId]);
+};
 const saveError = (e: unknown) =>
   (e as { code?: string; driverError?: { code?: string } }).driverError?.code === '23505' || (e as { code?: string }).code === '23505'
     ? new BadRequestException('الاسم أو الكود أو الباركود مستخدم في صنف تاني')
@@ -83,11 +91,12 @@ export class ItemsController {
   @Get('form-options')
   @RequirePermissions(Permission.InventoryManage)
   async formOptions() {
-    const [financial, suppliers] = await Promise.all([
-      this.db.query('SELECT "name" FROM "service_categories" ORDER BY "name"'),
+    const [lookups, suppliers] = await Promise.all([
+      this.db.query('SELECT "kind", "name" FROM "inv_lookups" ORDER BY "name"'),
       this.db.query('SELECT "id", "name" FROM "inv_suppliers" ORDER BY "name"'),
     ]);
-    return { financial: financial.map((x: { name: string }) => x.name), suppliers };
+    const of = (kind: string): string[] => lookups.filter((x: { kind: string }) => x.kind === kind).map((x: { name: string }) => x.name);
+    return { financial: of('financial'), pricing: of('pricing'), units: of('unit'), manufacturers: of('manufacturer'), suppliers };
   }
 
   @Get('categories')
@@ -113,6 +122,7 @@ export class ItemsController {
           `INSERT INTO "inv_items" (${COLS.map((c) => `"${c}"`).join(', ')}) VALUES (${COLS.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING "id"`,
           values(d),
         );
+        await register(m, row.id, d);
         // الدواء لازم يتسجل كمان في الأدوية عشان يظهر في الصيدلية والروشتات
         if (d.itemType === 'drug') {
           const [drug] = await m.query('INSERT INTO "drugs" ("name", "unit", "reorderLevel") VALUES ($1, $2, $3) RETURNING "id"', [d.nameEn.trim(), d.unit, d.minQty ?? 0]);
@@ -166,6 +176,7 @@ export class ItemsController {
         if (!old) throw new BadRequestException('الصنف مش موجود');
         if (old.drugId && d.itemType !== 'drug') throw new BadRequestException('مينفعش تغير نوع دواء مربوط بالصيدلية');
         await m.query(`UPDATE "inv_items" SET ${COLS.map((c, i) => `"${c}" = $${i + 2}`).join(', ')} WHERE "id" = $1`, [id, ...values(d)]);
+        await register(m, id, d);
         const drug = [d.nameEn.trim(), d.unit, d.minQty ?? 0];
         if (old.drugId) await m.query('UPDATE "drugs" SET "name" = $2, "unit" = $3, "reorderLevel" = $4 WHERE "id" = $1', [old.drugId, ...drug]);
         else if (d.itemType === 'drug') {

@@ -1,0 +1,756 @@
+diff --git a/api/src/auth/screens.ts b/api/src/auth/screens.ts
+index 7ed01ca..7de2451 100644
+--- a/api/src/auth/screens.ts
++++ b/api/src/auth/screens.ts
+@@ -74,9 +74,49 @@ export const SCREEN_PERMISSIONS: string[] = [
+   'screen.clinics',
+   'screen.charges-out',
+   'screen.charges-in',
++  'screen.item-financial-categories',
++  'screen.item-categories',
++  'screen.item-pricing-categories',
++  'screen.item-units',
++  'screen.store-items',
++  'screen.supplier-items',
++  'screen.purchase-prices',
++  'screen.manufacturers',
++  'screen.store-financial',
+ ];
+ 
+ const ROUTES: [method: string, path: string, screens: string[]][] = [
++  ['GET', '/item-setup/lists/financial', ['screen.item-financial-categories']],
++  ['POST', '/item-setup/lists/financial', ['screen.item-financial-categories']],
++  ['PUT', '/item-setup/lists/financial/:x', ['screen.item-financial-categories']],
++  ['POST', '/item-setup/lists/financial/:x/delete', ['screen.item-financial-categories']],
++  ['GET', '/item-setup/lists/pricing', ['screen.item-pricing-categories']],
++  ['POST', '/item-setup/lists/pricing', ['screen.item-pricing-categories']],
++  ['PUT', '/item-setup/lists/pricing/:x', ['screen.item-pricing-categories']],
++  ['POST', '/item-setup/lists/pricing/:x/delete', ['screen.item-pricing-categories']],
++  ['GET', '/item-setup/lists/unit', ['screen.item-units']],
++  ['POST', '/item-setup/lists/unit', ['screen.item-units']],
++  ['PUT', '/item-setup/lists/unit/:x', ['screen.item-units']],
++  ['POST', '/item-setup/lists/unit/:x/delete', ['screen.item-units']],
++  ['GET', '/item-setup/lists/manufacturer', ['screen.manufacturers']],
++  ['POST', '/item-setup/lists/manufacturer', ['screen.manufacturers']],
++  ['PUT', '/item-setup/lists/manufacturer/:x', ['screen.manufacturers']],
++  ['POST', '/item-setup/lists/manufacturer/:x/delete', ['screen.manufacturers']],
++  ['GET', '/item-setup/categories', ['screen.item-categories']],
++  ['POST', '/item-setup/categories', ['screen.item-categories']],
++  ['PUT', '/item-setup/categories/:x', ['screen.item-categories']],
++  ['POST', '/item-setup/categories/:x/delete', ['screen.item-categories']],
++  ['GET', '/item-setup/store-items', ['screen.store-items']],
++  ['POST', '/item-setup/store-items', ['screen.store-items']],
++  ['POST', '/item-setup/store-items/:x/:x/delete', ['screen.store-items']],
++  ['GET', '/item-setup/supplier-items', ['screen.supplier-items']],
++  ['POST', '/item-setup/supplier-items', ['screen.supplier-items']],
++  ['POST', '/item-setup/supplier-items/:x/:x/delete', ['screen.supplier-items']],
++  ['GET', '/item-setup/store-financial', ['screen.store-financial']],
++  ['POST', '/item-setup/store-financial', ['screen.store-financial']],
++  ['POST', '/item-setup/store-financial/:x/:x/delete', ['screen.store-financial']],
++  ['GET', '/item-setup/purchase-prices', ['screen.purchase-prices']],
++  ['POST', '/item-setup/purchase-prices', ['screen.purchase-prices']],
+   ['GET', '/financial-reports', ['screen.financial-reports']],
+   ['GET', '/financial-reports/:x', ['screen.financial-reports']],
+   ['GET', '/fin-setup/accounts', ['screen.fin-accounts']],
+diff --git a/api/src/inventory/inventory.module.ts b/api/src/inventory/inventory.module.ts
+index ee627d9..36ee2e7 100644
+--- a/api/src/inventory/inventory.module.ts
++++ b/api/src/inventory/inventory.module.ts
+@@ -1,3 +1,4 @@
++import { ItemSetupController } from './item-setup.controller';
+ import { ListBaseController } from './list-base.controller';
+ import { NamesController } from './names.controller';
+ import { ListRulesController } from './list-rules.controller';
+@@ -114,7 +115,7 @@ export class InventoryController {
+ import { MoreStockReportsController } from './more-stock-reports';
+ 
+ @Module({
+-  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, CashierController, DeskController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController],
++  controllers: [InventoryController, PurchasesController, PricesController, CatalogController, CategoriesController, ListRulesController, NamesController, ListBaseController, StoresController, TransfersController,ItemsController, IssuesController,PurchaseRequestsController,PricingTiersController, PurchaseOrdersController,ReturnsController,StockReportsController, MoreStockReportsController,AdjustmentsController, SupplierAccountsController, PatientOrdersController, ChargesController, CancellationsController, CashierController, DeskController, StockExtrasController, ConsignmentsController, CustodyController, GoodsVoucherController, SuppliersController, ItemSetupController],
+ 
+   providers: [StockService],
+   exports: [StockService],
+diff --git a/api/src/inventory/item-setup.controller.ts b/api/src/inventory/item-setup.controller.ts
+new file mode 100644
+index 0000000..d79d0ec
+--- /dev/null
++++ b/api/src/inventory/item-setup.controller.ts
+@@ -0,0 +1,239 @@
++import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
++import { AuthGuard } from '@nestjs/passport';
++import { IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from 'class-validator';
++import { DataSource } from 'typeorm';
++import { RequirePermissions } from '../auth/permissions.decorator';
++import { PermissionsGuard } from '../auth/permissions.guard';
++import { Permission } from '../users/permission.enum';
++
++export class NameDto {
++  @IsString() @MinLength(1) @MaxLength(100) name: string;
++}
++export class SupplierItemDto {
++  @IsUUID() itemId: string;
++  @IsUUID() supplierId: string;
++  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) purchasePrice?: number;
++}
++export class StoreItemDto {
++  @IsUUID() storeId: string;
++  @IsUUID() itemId: string;
++  @IsInt() @Min(0) minQty: number;
++  @IsOptional() @IsInt() @Min(0) maxQty?: number;
++}
++export class StoreFinancialDto {
++  @IsUUID() storeId: string;
++  @IsUUID() lookupId: string;
++}
++
++// الأعمدة في الأصناف اللي بتستخدم كل قايمة
++const USED_IN: Record<string, string[]> = {
++  financial: ['financialCategory'],
++  pricing: ['pricingCategory'],
++  unit: ['unit', 'bigUnit'],
++  manufacturer: ['manufacturer'],
++};
++const columns = (kind: string) => {
++  if (!Object.hasOwn(USED_IN, kind)) throw new BadRequestException('نوع غير معروف');
++  return USED_IN[kind];
++};
++const cleanName = (d: NameDto) => {
++  const name = d.name.trim();
++  if (!name) throw new BadRequestException('اكتب الاسم');
++  return name;
++};
++
++@Controller('item-setup')
++@UseGuards(AuthGuard('jwt'), PermissionsGuard)
++@RequirePermissions(Permission.InventoryManage)
++export class ItemSetupController {
++  constructor(private db: DataSource) {}
++
++  // ===== القوائم: تصنيف مالي / فئة تسعير / وحدة / مُصنع =====
++  @Get('lists/:kind')
++  list(@Param('kind') kind: string) {
++    const match = columns(kind).map((c) => `i."${c}" = l."name"`).join(' OR ');
++    return this.db.query(
++      `SELECT l."id", l."name", (SELECT count(*) FROM "inv_items" i WHERE ${match})::int AS "count"
++       FROM "inv_lookups" l WHERE l."kind" = $1 ORDER BY l."name"`,
++      [kind],
++    );
++  }
++
++  @Post('lists/:kind')
++  async add(@Param('kind') kind: string, @Body() d: NameDto) {
++    columns(kind);
++    const rows = await this.db.query('INSERT INTO "inv_lookups" ("kind", "name") VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING "id"', [kind, cleanName(d)]);
++    if (!rows.length) throw new BadRequestException('الاسم موجود قبل كده');
++    return { ok: true };
++  }
++
++  // تغيير الاسم بيتحدث على كل الأصناف المستخدمة له
++  @Put('lists/:kind/:id')
++  async rename(@Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string, @Body() d: NameDto) {
++    const cols = columns(kind);
++    const name = cleanName(d);
++    await this.db.transaction(async (m) => {
++      const [old] = await m.query('SELECT "name" FROM "inv_lookups" WHERE "id" = $1 AND "kind" = $2 FOR UPDATE', [id, kind]);
++      if (!old) throw new BadRequestException('البند مش موجود');
++      const [dup] = await m.query('SELECT 1 AS "x" FROM "inv_lookups" WHERE "kind" = $1 AND "name" = $2 AND "id" <> $3', [kind, name, id]);
++      if (dup) throw new BadRequestException('الاسم موجود قبل كده');
++      await m.query('UPDATE "inv_lookups" SET "name" = $2 WHERE "id" = $1', [id, name]);
++      for (const c of cols) await m.query(`UPDATE "inv_items" SET "${c}" = $2 WHERE "${c}" = $1`, [old.name, name]);
++      if (kind === 'unit') await m.query('UPDATE "drugs" SET "unit" = $2 WHERE "unit" = $1 AND "id" IN (SELECT "drugId" FROM "inv_items")', [old.name, name]);
++    });
++    return { ok: true };
++  }
++
++  @Post('lists/:kind/:id/delete')
++  async remove(@Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) {
++    const match = columns(kind).map((c) => `i."${c}" = l."name"`).join(' OR ');
++    const [used] = await this.db.query(
++      `SELECT 1 AS "x" FROM "inv_lookups" l WHERE l."id" = $1 AND (EXISTS (SELECT 1 FROM "inv_items" i WHERE ${match})
++       OR EXISTS (SELECT 1 FROM "store_financial_categories" f WHERE f."lookupId" = l."id"))`,
++      [id],
++    );
++    if (used) throw new BadRequestException('البند مستخدم، مينفعش يتحذف');
++    await this.db.query('DELETE FROM "inv_lookups" WHERE "id" = $1 AND "kind" = $2', [id, kind]);
++    return { ok: true };
++  }
++
++  // ===== فئات الأصناف (نفس جدول التصنيفات الموجود) =====
++  @Get('categories')
++  categories() {
++    return this.db.query(
++      `SELECT c."id", c."name", (SELECT count(*) FROM "inv_items" i WHERE i."categoryId" = c."id")::int AS "count"
++       FROM "inv_categories" c ORDER BY c."name"`,
++    );
++  }
++
++  @Post('categories')
++  async addCategory(@Body() d: NameDto) {
++    const name = cleanName(d);
++    await this.assertNewCategory(name);
++    await this.db.query('INSERT INTO "inv_categories" ("name") VALUES ($1)', [name]);
++    return { ok: true };
++  }
++
++  @Put('categories/:id')
++  async renameCategory(@Param('id', ParseUUIDPipe) id: string, @Body() d: NameDto) {
++    const name = cleanName(d);
++    await this.assertNewCategory(name, id);
++    await this.db.query('UPDATE "inv_categories" SET "name" = $2 WHERE "id" = $1', [id, name]);
++    return { ok: true };
++  }
++
++  @Post('categories/:id/delete')
++  async removeCategory(@Param('id', ParseUUIDPipe) id: string) {
++    const [used] = await this.db.query(
++      'SELECT 1 AS "x" FROM "inv_items" WHERE "categoryId" = $1 UNION ALL SELECT 1 FROM "inv_categories" WHERE "parentId" = $1 LIMIT 1',
++      [id],
++    );
++    if (used) throw new BadRequestException('الفئة مستخدمة، مينفعش تتحذف');
++    await this.db.query('DELETE FROM "inv_categories" WHERE "id" = $1', [id]);
++    return { ok: true };
++  }
++
++  private async assertNewCategory(name: string, exceptId?: string) {
++    const [dup] = await this.db.query('SELECT 1 AS "x" FROM "inv_categories" WHERE "name" = $1 AND "id" IS DISTINCT FROM $2::uuid', [name, exceptId ?? null]);
++    if (dup) throw new BadRequestException('الفئة موجودة قبل كده');
++  }
++
++  // ===== الأصناف الموردة وأسعار الشراء (السعر للوحدة الصغرى) =====
++  @Get(['supplier-items', 'purchase-prices'])
++  async supplierItems() {
++    const [rows, items, suppliers] = await Promise.all([
++      this.db.query(
++        `SELECT x."itemId", x."supplierId", x."purchasePrice", i."code", i."name" AS "item", i."unit", i."itemType", i."avgCost", s."name" AS "supplier",
++           (SELECT gl."unitCost" FROM "goods_receipt_lines" gl JOIN "goods_receipts" g ON g."id" = gl."receiptId" JOIN "purchase_orders" o ON o."id" = g."orderId"
++             WHERE gl."itemId" = x."itemId" AND o."supplierId" = x."supplierId" ORDER BY g."createdAt" DESC LIMIT 1) AS "lastPrice"
++         FROM "inv_item_suppliers" x JOIN "inv_items" i ON i."id" = x."itemId" JOIN "inv_suppliers" s ON s."id" = x."supplierId"
++         ORDER BY i."name", s."name"`,
++      ),
++      this.db.query('SELECT "id", "name", "unit", "itemType" FROM "inv_items" WHERE "isActive" ORDER BY "name"'),
++      this.db.query('SELECT "id", "name" FROM "inv_suppliers" WHERE "isActive" ORDER BY "name"'),
++    ]);
++    return { rows, items, suppliers };
++  }
++
++  // ربط صنف بمورد، ولو مربوط بيحدث السعر
++  @Post(['supplier-items', 'purchase-prices'])
++  async linkSupplier(@Body() d: SupplierItemDto) {
++    await this.db.query(
++      `INSERT INTO "inv_item_suppliers" ("itemId", "supplierId", "purchasePrice") VALUES ($1, $2, $3)
++       ON CONFLICT ("itemId", "supplierId") DO UPDATE SET "purchasePrice" = COALESCE($3, "inv_item_suppliers"."purchasePrice")`,
++      [d.itemId, d.supplierId, d.purchasePrice ?? null],
++    );
++    return { ok: true };
++  }
++
++  @Post('supplier-items/:itemId/:supplierId/delete')
++  async unlinkSupplier(@Param('itemId', ParseUUIDPipe) itemId: string, @Param('supplierId', ParseUUIDPipe) supplierId: string) {
++    await this.db.query('DELETE FROM "inv_item_suppliers" WHERE "itemId" = $1 AND "supplierId" = $2', [itemId, supplierId]);
++    return { ok: true };
++  }
++
++  // ===== أصناف المخازن الفرعية =====
++  @Get('store-items')
++  async storeItems() {
++    const [rows, stores, items] = await Promise.all([
++      this.db.query(
++        `SELECT x."storeId", x."itemId", x."minQty", x."maxQty", s."name" AS "store", i."code", i."name" AS "item", i."unit",
++           COALESCE((SELECT sum(b."qty") FROM "stock_balances" b WHERE b."storeId" = x."storeId" AND b."itemId" = x."itemId"), 0)::int AS "qty"
++         FROM "store_items" x JOIN "stores" s ON s."id" = x."storeId" JOIN "inv_items" i ON i."id" = x."itemId" ORDER BY s."name", i."name"`,
++      ),
++      this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" AND NOT "isMain" ORDER BY "name"'),
++      this.db.query('SELECT "id", "name" FROM "inv_items" WHERE "isActive" ORDER BY "name"'),
++    ]);
++    return { rows, stores, items };
++  }
++
++  @Post('store-items')
++  async saveStoreItem(@Body() d: StoreItemDto) {
++    if (d.maxQty !== undefined && d.maxQty < d.minQty) throw new BadRequestException('الحد الأقصى لازم يكون أكبر من أو يساوي حد الطلب');
++    const [store] = await this.db.query('SELECT "isMain" FROM "stores" WHERE "id" = $1', [d.storeId]);
++    if (!store || store.isMain) throw new BadRequestException('اختار مخزن فرعي');
++    await this.db.query(
++      `INSERT INTO "store_items" ("storeId", "itemId", "minQty", "maxQty") VALUES ($1, $2, $3, $4)
++       ON CONFLICT ("storeId", "itemId") DO UPDATE SET "minQty" = $3, "maxQty" = $4`,
++      [d.storeId, d.itemId, d.minQty, d.maxQty ?? null],
++    );
++    return { ok: true };
++  }
++
++  @Post('store-items/:storeId/:itemId/delete')
++  async removeStoreItem(@Param('storeId', ParseUUIDPipe) storeId: string, @Param('itemId', ParseUUIDPipe) itemId: string) {
++    await this.db.query('DELETE FROM "store_items" WHERE "storeId" = $1 AND "itemId" = $2', [storeId, itemId]);
++    return { ok: true };
++  }
++
++  // ===== التصنيف المالي للمخازن الرئيسية =====
++  @Get('store-financial')
++  async storeFinancial() {
++    const [rows, stores, categories] = await Promise.all([
++      this.db.query(
++        `SELECT x."storeId", x."lookupId", s."name" AS "store", l."name" AS "category"
++         FROM "store_financial_categories" x JOIN "stores" s ON s."id" = x."storeId" JOIN "inv_lookups" l ON l."id" = x."lookupId" ORDER BY s."name", l."name"`,
++      ),
++      this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" AND "isMain" ORDER BY "name"'),
++      this.db.query(`SELECT "id", "name" FROM "inv_lookups" WHERE "kind" = 'financial' ORDER BY "name"`),
++    ]);
++    return { rows, stores, categories };
++  }
++
++  @Post('store-financial')
++  async addStoreFinancial(@Body() d: StoreFinancialDto) {
++    const [ok] = await this.db.query(
++      `SELECT 1 AS "x" FROM "stores" s, "inv_lookups" l WHERE s."id" = $1 AND s."isMain" AND l."id" = $2 AND l."kind" = 'financial'`,
++      [d.storeId, d.lookupId],
++    );
++    if (!ok) throw new BadRequestException('اختار مخزن رئيسي وتصنيف مالي');
++    await this.db.query('INSERT INTO "store_financial_categories" ("storeId", "lookupId") VALUES ($1, $2) ON CONFLICT DO NOTHING', [d.storeId, d.lookupId]);
++    return { ok: true };
++  }
++
++  @Post('store-financial/:storeId/:lookupId/delete')
++  async removeStoreFinancial(@Param('storeId', ParseUUIDPipe) storeId: string, @Param('lookupId', ParseUUIDPipe) lookupId: string) {
++    await this.db.query('DELETE FROM "store_financial_categories" WHERE "storeId" = $1 AND "lookupId" = $2', [storeId, lookupId]);
++    return { ok: true };
++  }
++}
+diff --git a/api/src/inventory/items.controller.ts b/api/src/inventory/items.controller.ts
+index 1e21831..2411e7a 100644
+--- a/api/src/inventory/items.controller.ts
++++ b/api/src/inventory/items.controller.ts
+@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post,
+ import { AuthGuard } from '@nestjs/passport';
+ import { plainToInstance } from 'class-transformer';
+ import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Min, MinLength, validate } from 'class-validator';
+-import { DataSource } from 'typeorm';
++import { DataSource, EntityManager } from 'typeorm';
+ import { RequirePermissions } from '../auth/permissions.decorator';
+ import { PermissionsGuard } from '../auth/permissions.guard';
+ import { Permission } from '../users/permission.enum';
+@@ -44,6 +44,14 @@ const values = (d: NewItemDto) => {
+   };
+   return COLS.map((c) => v[c] ?? null);
+ };
++// أي قيمة جديدة (من الشاشة أو الإكسل) بتتضاف للقوائم، والمورد بيتربط بالصنف
++const register = async (m: EntityManager, itemId: string, d: NewItemDto) => {
++  const found = [['pricing', d.pricingCategory], ['unit', d.unit], ['unit', d.bigUnit], ['manufacturer', d.manufacturer]];
++  for (const [kind, name] of found) {
++    if (name?.trim()) await m.query('INSERT INTO "inv_lookups" ("kind", "name") VALUES ($1, $2) ON CONFLICT DO NOTHING', [kind, name]);
++  }
++  if (d.supplierId) await m.query('INSERT INTO "inv_item_suppliers" ("itemId", "supplierId") VALUES ($1, $2) ON CONFLICT DO NOTHING', [itemId, d.supplierId]);
++};
+ const saveError = (e: unknown) =>
+   (e as { code?: string; driverError?: { code?: string } }).driverError?.code === '23505' || (e as { code?: string }).code === '23505'
+     ? new BadRequestException('الاسم أو الكود أو الباركود مستخدم في صنف تاني')
+@@ -83,11 +91,12 @@ export class ItemsController {
+   @Get('form-options')
+   @RequirePermissions(Permission.InventoryManage)
+   async formOptions() {
+-    const [financial, suppliers] = await Promise.all([
+-      this.db.query('SELECT "name" FROM "service_categories" ORDER BY "name"'),
++    const [lookups, suppliers] = await Promise.all([
++      this.db.query('SELECT "kind", "name" FROM "inv_lookups" ORDER BY "name"'),
+       this.db.query('SELECT "id", "name" FROM "inv_suppliers" ORDER BY "name"'),
+     ]);
+-    return { financial: financial.map((x: { name: string }) => x.name), suppliers };
++    const of = (kind: string): string[] => lookups.filter((x: { kind: string }) => x.kind === kind).map((x: { name: string }) => x.name);
++    return { financial: of('financial'), pricing: of('pricing'), units: of('unit'), manufacturers: of('manufacturer'), suppliers };
+   }
+ 
+   @Get('categories')
+@@ -113,6 +122,7 @@ export class ItemsController {
+           `INSERT INTO "inv_items" (${COLS.map((c) => `"${c}"`).join(', ')}) VALUES (${COLS.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING "id"`,
+           values(d),
+         );
++        await register(m, row.id, d);
+         // الدواء لازم يتسجل كمان في الأدوية عشان يظهر في الصيدلية والروشتات
+         if (d.itemType === 'drug') {
+           const [drug] = await m.query('INSERT INTO "drugs" ("name", "unit", "reorderLevel") VALUES ($1, $2, $3) RETURNING "id"', [d.nameEn.trim(), d.unit, d.minQty ?? 0]);
+@@ -166,6 +176,7 @@ export class ItemsController {
+         if (!old) throw new BadRequestException('الصنف مش موجود');
+         if (old.drugId && d.itemType !== 'drug') throw new BadRequestException('مينفعش تغير نوع دواء مربوط بالصيدلية');
+         await m.query(`UPDATE "inv_items" SET ${COLS.map((c, i) => `"${c}" = $${i + 2}`).join(', ')} WHERE "id" = $1`, [id, ...values(d)]);
++        await register(m, id, d);
+         const drug = [d.nameEn.trim(), d.unit, d.minQty ?? 0];
+         if (old.drugId) await m.query('UPDATE "drugs" SET "name" = $2, "unit" = $3, "reorderLevel" = $4 WHERE "id" = $1', [old.drugId, ...drug]);
+         else if (d.itemType === 'drug') {
+diff --git a/api/src/migrations/1802908800000-AddItemSetup.ts b/api/src/migrations/1802908800000-AddItemSetup.ts
+new file mode 100644
+index 0000000..4d92e66
+--- /dev/null
++++ b/api/src/migrations/1802908800000-AddItemSetup.ts
+@@ -0,0 +1,38 @@
++import { MigrationInterface, QueryRunner } from 'typeorm';
++
++export class AddItemSetup1802908800000 implements MigrationInterface {
++  async up(q: QueryRunner): Promise<void> {
++    await q.query(`CREATE TABLE "inv_lookups" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "kind" varchar NOT NULL, "name" varchar NOT NULL, UNIQUE ("kind", "name"))`);
++    // القيم الموجودة على الأصناف (والتصنيفات المالية اللي كانت بتظهر في الشاشة) بتتنقل للقوائم من غير ما الأصناف تتغير
++    await q.query(`INSERT INTO "inv_lookups" ("kind", "name")
++      SELECT DISTINCT v."kind", v."name" FROM (
++        SELECT 'financial' AS "kind", "name" FROM "service_categories"
++        UNION ALL SELECT 'financial', "financialCategory" FROM "inv_items"
++        UNION ALL SELECT 'pricing', "pricingCategory" FROM "inv_items"
++        UNION ALL SELECT 'unit', "unit" FROM "inv_items"
++        UNION ALL SELECT 'unit', "bigUnit" FROM "inv_items"
++        UNION ALL SELECT 'unit', unnest(ARRAY['كيلو','جرام','لتر','علبة','شريط','قرص','أمبول','فيال','زجاجة','كرتونة','قطعة'])
++        UNION ALL SELECT 'manufacturer', "manufacturer" FROM "inv_items"
++      ) v WHERE trim(COALESCE(v."name", '')) <> ''`);
++    await q.query(`CREATE TABLE "inv_item_suppliers" (
++      "itemId" uuid NOT NULL REFERENCES "inv_items"("id") ON DELETE CASCADE,
++      "supplierId" uuid NOT NULL REFERENCES "inv_suppliers"("id") ON DELETE CASCADE,
++      "purchasePrice" numeric(14,4) CHECK ("purchasePrice" >= 0),
++      PRIMARY KEY ("itemId", "supplierId"))`);
++    await q.query(`INSERT INTO "inv_item_suppliers" ("itemId", "supplierId") SELECT "id", "supplierId" FROM "inv_items" WHERE "supplierId" IS NOT NULL`);
++    await q.query(`CREATE TABLE "store_items" (
++      "storeId" uuid NOT NULL REFERENCES "stores"("id") ON DELETE CASCADE,
++      "itemId" uuid NOT NULL REFERENCES "inv_items"("id") ON DELETE CASCADE,
++      "minQty" int NOT NULL DEFAULT 0 CHECK ("minQty" >= 0),
++      "maxQty" int CHECK ("maxQty" >= "minQty"),
++      PRIMARY KEY ("storeId", "itemId"))`);
++    await q.query(`CREATE TABLE "store_financial_categories" (
++      "storeId" uuid NOT NULL REFERENCES "stores"("id") ON DELETE CASCADE,
++      "lookupId" uuid NOT NULL REFERENCES "inv_lookups"("id"),
++      PRIMARY KEY ("storeId", "lookupId"))`);
++  }
++
++  async down(q: QueryRunner): Promise<void> {
++    await q.query('DROP TABLE "store_financial_categories", "store_items", "inv_item_suppliers", "inv_lookups"');
++  }
++}
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index 8a18a73..035e92b 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -1,6 +1,7 @@
+ import EmployeeFile from './pages/EmployeeFile';
+ import Hr from './pages/Hr';
+ import './lang';
++import { NameList, StoreFinancial, StoreItems, SupplierItems } from './pages/ItemSetup';
+ import Categories from './pages/Categories';
+ import Catalog from './pages/Catalog';
+ import Companies from './pages/Companies';
+@@ -162,6 +163,15 @@ export default function App() {
+ <Route path="/expense-accounts" element={<Protected><FinanceSetup key="expense-accounts" kind="expense-accounts" /></Protected>} />
+ <Route path="/consignments" element={<Protected><Consignments /></Protected>} />
+           <Route path="/custody" element={<Protected><Custody /></Protected>} />
++<Route path="/item-financial-categories" element={<Protected><NameList key="financial" kind="financial" /></Protected>} />
++<Route path="/item-categories" element={<Protected><NameList key="categories" kind="categories" /></Protected>} />
++<Route path="/item-pricing-categories" element={<Protected><NameList key="pricing" kind="pricing" /></Protected>} />
++<Route path="/item-units" element={<Protected><NameList key="unit" kind="unit" /></Protected>} />
++<Route path="/store-items" element={<Protected><StoreItems /></Protected>} />
++<Route path="/supplier-items" element={<Protected><SupplierItems key="items" view="items" /></Protected>} />
++<Route path="/purchase-prices" element={<Protected><SupplierItems key="prices" view="prices" /></Protected>} />
++<Route path="/manufacturers" element={<Protected><NameList key="manufacturer" kind="manufacturer" /></Protected>} />
++<Route path="/store-financial" element={<Protected><StoreFinancial /></Protected>} />
+ <Route path="/stock" element={<Protected><StockMenu /></Protected>} />
+ <Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
+ <Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />
+diff --git a/web/src/pages/ItemSetup.tsx b/web/src/pages/ItemSetup.tsx
+new file mode 100644
+index 0000000..ddd865b
+--- /dev/null
++++ b/web/src/pages/ItemSetup.tsx
+@@ -0,0 +1,197 @@
++import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
++import { Link } from 'react-router-dom';
++import { api } from '../api';
++
++const errMsg = (e: unknown) => {
++  const m = (e as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
++  return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
++};
++const formBody = (form: HTMLFormElement, numbers: string[] = []) =>
++  Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== '').map(([k, v]) => [k, numbers.includes(k) ? Number(v) : String(v)]));
++
++interface Opt { id: string; name: string }
++
++function useData<T>(url: string, initial: T) {
++  const [data, setData] = useState<T>(initial);
++  const [msg, setMsg] = useState('');
++  const load = () => { api.get(url).then((r) => setData(r.data)).catch((e) => setMsg(errMsg(e))); };
++  useEffect(load, [url]);
++  const run = async (request: () => Promise<unknown>, form?: HTMLFormElement) => {
++    try { await request(); form?.reset(); setMsg('تم الحفظ'); load(); } catch (e) { setMsg(errMsg(e)); }
++  };
++  return { data, msg, run };
++}
++
++const Page = ({ title, msg, children }: { title: string; msg: string; children: ReactNode }) => (
++  <div className="page" dir="rtl">
++    <header className="page-top">
++      <h1>{title}</h1>
++      <Link to="/stock">المخازن</Link>
++    </header>
++    <p style={{ color: '#2563eb' }}>{msg}</p>
++    {children}
++  </div>
++);
++const Select = ({ name, label, list }: { name: string; label: string; list: Opt[] }) => (
++  <select name={name} required>
++    <option value="">{label}</option>
++    {list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
++  </select>
++);
++const Table = ({ head, children }: { head: string[]; children: ReactNode }) => (
++  <table style={{ width: '100%', textAlign: 'right' }}>
++    <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
++    <tbody>{children}</tbody>
++  </table>
++);
++
++const LISTS = {
++  financial: { title: 'الفئات المالية للأصناف', url: '/item-setup/lists/financial' },
++  categories: { title: 'فئات الأصناف', url: '/item-setup/categories' },
++  pricing: { title: 'فئات التسعير للأصناف', url: '/item-setup/lists/pricing' },
++  unit: { title: 'وحدات الأصناف', url: '/item-setup/lists/unit' },
++  manufacturer: { title: 'الشركات المُصنعة', url: '/item-setup/lists/manufacturer' },
++};
++
++export function NameList({ kind }: { kind: keyof typeof LISTS }) {
++  const { title, url } = LISTS[kind];
++  const { data, msg, run } = useData<(Opt & { count: number })[]>(url, []);
++  const add = (e: FormEvent<HTMLFormElement>) => {
++    e.preventDefault();
++    const form = e.currentTarget;
++    run(() => api.post(url, formBody(form)), form);
++  };
++  const rename = (r: Opt) => {
++    const name = window.prompt('الاسم الجديد', r.name);
++    if (name?.trim()) run(() => api.put(`${url}/${r.id}`, { name }));
++  };
++  return (
++    <Page title={title} msg={msg}>
++      <form onSubmit={add}>
++        <input name="name" placeholder="الاسم" required />
++        <button>إضافة</button>
++      </form>
++      <Table head={['الاسم', 'عدد الأصناف', '']}>
++        {data.map((r) => (
++          <tr key={r.id}>
++            <td>{r.name}</td><td>{r.count}</td>
++            <td>
++              <button onClick={() => rename(r)}>تعديل</button>
++              <button onClick={() => window.confirm(`حذف ${r.name}؟`) && run(() => api.post(`${url}/${r.id}/delete`))}>حذف</button>
++            </td>
++          </tr>
++        ))}
++      </Table>
++    </Page>
++  );
++}
++
++interface SupplierRow { itemId: string; supplierId: string; code: string | null; item: string; unit: string; itemType: string | null; avgCost: string; supplier: string; purchasePrice: string | null; lastPrice: string | null }
++
++// view = items: الأدوية / الأصناف الموردة ، view = prices: أسعار الشراء
++export function SupplierItems({ view }: { view: 'items' | 'prices' }) {
++  const prices = view === 'prices';
++  const url = prices ? '/item-setup/purchase-prices' : '/item-setup/supplier-items';
++  const { data, msg, run } = useData<{ rows: SupplierRow[]; items: (Opt & { itemType: string | null })[]; suppliers: Opt[] }>(url, { rows: [], items: [], suppliers: [] });
++  const [supplierId, setSupplierId] = useState('');
++  const [drugsOnly, setDrugsOnly] = useState(false);
++  const items = data.items.filter((i) => !drugsOnly || i.itemType === 'drug');
++  const rows = data.rows.filter((r) => (!supplierId || r.supplierId === supplierId) && (!drugsOnly || r.itemType === 'drug'));
++  const save = (e: FormEvent<HTMLFormElement>) => {
++    e.preventDefault();
++    const form = e.currentTarget;
++    run(() => api.post(url, formBody(form, ['purchasePrice'])), form);
++  };
++  const changePrice = (r: SupplierRow) => {
++    const v = window.prompt(`سعر شراء ${r.item} (${r.unit})`, r.purchasePrice ?? '');
++    if (v?.trim()) run(() => api.post(url, { itemId: r.itemId, supplierId: r.supplierId, purchasePrice: Number(v) }));
++  };
++  return (
++    <Page title={prices ? 'سعر الشراء للأصناف' : 'الأدوية / الأصناف الموردة'} msg={msg}>
++      <form onSubmit={save}>
++        <Select name="supplierId" label="المورد" list={data.suppliers} />
++        <Select name="itemId" label="الصنف" list={items} />
++        <input name="purchasePrice" type="number" min={0} step="0.0001" placeholder="سعر الوحدة الصغرى" required={prices} />
++        <button>{prices ? 'حفظ السعر' : 'ربط بالمورد'}</button>
++      </form>
++      <p>
++        <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
++          <option value="">كل الموردين</option>
++          {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
++        </select>
++        <label><input type="checkbox" checked={drugsOnly} onChange={(e) => setDrugsOnly(e.target.checked)} /> الأدوية فقط</label>
++      </p>
++      <Table head={['الكود', 'الصنف', 'المورد', 'الوحدة', 'سعر الشراء', ...(prices ? ['آخر سعر استلام', 'متوسط التكلفة'] : []), '']}>
++        {rows.map((r) => (
++          <tr key={`${r.itemId}-${r.supplierId}`}>
++            <td>{r.code}</td><td>{r.item}</td><td>{r.supplier}</td><td>{r.unit}</td><td>{r.purchasePrice}</td>
++            {prices && <><td>{r.lastPrice}</td><td>{r.avgCost}</td></>}
++            <td>
++              {prices
++                ? <button onClick={() => changePrice(r)}>تعديل السعر</button>
++                : <button onClick={() => window.confirm(`فك ربط ${r.item}؟`) && run(() => api.post(`${url}/${r.itemId}/${r.supplierId}/delete`))}>فك الربط</button>}
++            </td>
++          </tr>
++        ))}
++      </Table>
++    </Page>
++  );
++}
++
++interface StoreRow { storeId: string; itemId: string; store: string; code: string | null; item: string; unit: string; minQty: number; maxQty: number | null; qty: number }
++
++export function StoreItems() {
++  const url = '/item-setup/store-items';
++  const { data, msg, run } = useData<{ rows: StoreRow[]; stores: Opt[]; items: Opt[] }>(url, { rows: [], stores: [], items: [] });
++  const save = (e: FormEvent<HTMLFormElement>) => {
++    e.preventDefault();
++    const form = e.currentTarget;
++    run(() => api.post(url, formBody(form, ['minQty', 'maxQty'])), form);
++  };
++  return (
++    <Page title="أصناف المخازن الفرعية" msg={msg}>
++      <form onSubmit={save}>
++        <Select name="storeId" label="المخزن الفرعي" list={data.stores} />
++        <Select name="itemId" label="الصنف" list={data.items} />
++        <input name="minQty" type="number" min={0} placeholder="حد الطلب" required />
++        <input name="maxQty" type="number" min={0} placeholder="الحد الأقصى" />
++        <button>حفظ</button>
++      </form>
++      <Table head={['المخزن', 'الكود', 'الصنف', 'الوحدة', 'الرصيد', 'حد الطلب', 'الحد الأقصى', '']}>
++        {data.rows.map((r) => (
++          <tr key={`${r.storeId}-${r.itemId}`} style={{ color: r.qty <= r.minQty ? '#dc2626' : undefined }}>
++            <td>{r.store}</td><td>{r.code}</td><td>{r.item}</td><td>{r.unit}</td><td>{r.qty}</td><td>{r.minQty}</td><td>{r.maxQty}</td>
++            <td><button onClick={() => window.confirm(`حذف ${r.item} من ${r.store}؟`) && run(() => api.post(`${url}/${r.storeId}/${r.itemId}/delete`))}>حذف</button></td>
++          </tr>
++        ))}
++      </Table>
++    </Page>
++  );
++}
++
++export function StoreFinancial() {
++  const url = '/item-setup/store-financial';
++  const { data, msg, run } = useData<{ rows: { storeId: string; lookupId: string; store: string; category: string }[]; stores: Opt[]; categories: Opt[] }>(url, { rows: [], stores: [], categories: [] });
++  const save = (e: FormEvent<HTMLFormElement>) => {
++    e.preventDefault();
++    const form = e.currentTarget;
++    run(() => api.post(url, formBody(form)), form);
++  };
++  return (
++    <Page title="التصنيف المالي للمخازن الرئيسية" msg={msg}>
++      <form onSubmit={save}>
++        <Select name="storeId" label="المخزن الرئيسي" list={data.stores} />
++        <Select name="lookupId" label="التصنيف المالي" list={data.categories} />
++        <button>إضافة</button>
++      </form>
++      <Table head={['المخزن', 'التصنيف المالي', '']}>
++        {data.rows.map((r) => (
++          <tr key={`${r.storeId}-${r.lookupId}`}>
++            <td>{r.store}</td><td>{r.category}</td>
++            <td><button onClick={() => window.confirm(`حذف ${r.category}؟`) && run(() => api.post(`${url}/${r.storeId}/${r.lookupId}/delete`))}>حذف</button></td>
++          </tr>
++        ))}
++      </Table>
++    </Page>
++  );
++}
+diff --git a/web/src/pages/Items.tsx b/web/src/pages/Items.tsx
+index 6b3ce38..229423a 100644
+--- a/web/src/pages/Items.tsx
++++ b/web/src/pages/Items.tsx
+@@ -6,7 +6,6 @@ import { api } from '../api';
+ type Item = Record<string, string | number | boolean | null> & { id: string; code: string | null; name: string; unit: string; minQty: number; qty: number; avgCost: string; category: string | null };
+ 
+ const NUMS = ['minQty', 'conversionFactor', 'barcodeCopies'];
+-const UNITS = ['كيلو', 'جرام', 'لتر', 'علبة', 'شريط', 'قرص', 'أمبول', 'فيال', 'زجاجة', 'كرتونة', 'قطعة'];
+ const YES_NO: [string, string][] = [['true', 'نعم'], ['false', 'لا']];
+ interface Cat { id: string; name: string }
+ interface Store { id: string; name: string }
+@@ -28,7 +27,7 @@ export default function Items() {
+   const [msg, setMsg] = useState('');
+   const [editing, setEditing] = useState<Item | null>(null);
+   const [formKey, setFormKey] = useState(0);
+-  const [opts, setOpts] = useState<{ financial: string[]; suppliers: Cat[] }>({ financial: [], suppliers: [] });
++  const [opts, setOpts] = useState<{ financial: string[]; pricing: string[]; units: string[]; manufacturers: string[]; suppliers: Cat[] }>({ financial: [], pricing: [], units: [], manufacturers: [], suppliers: [] });
+ 
+   const load = () => {
+     api.get('/items/form-options').then((r) => setOpts(r.data)).catch((e) => setMsg(errMsg(e)));
+@@ -82,6 +81,7 @@ export default function Items() {
+         {list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+       </select>
+     ), required);
++  const pairs = (list: string[]): [string, string][] => list.map((v) => [v, v]);
+   const area = (name: string, label: string) => field(label, <textarea name={name} rows={2} defaultValue={val(name)} />);
+   const active = items.filter((i) => i.isActive);
+ 
+@@ -109,17 +109,17 @@ export default function Items() {
+         {text('barcode', 'الباركود')}
+         {select('financialCategory', 'التصنيف المالي', opts.financial.map((c) => [c, c]), true)}
+         {select('categoryId', 'التصنيف', cats.map((c) => [c.id, c.name]), true)}
+-        {text('pricingCategory', 'تصنيف التسعير')}
++        {select('pricingCategory', 'تصنيف التسعير', pairs(opts.pricing))}
+         {select('excluded', 'مستثني', YES_NO, false, 'false')}
+         {text('code', 'الكود', true, { dir: 'ltr' })}
+         {select('hasExpiry', 'هل له تاريخ انتهاء صلاحية', YES_NO, true)}
+         {select('isStock', 'هل هو صنف جردي', YES_NO, true)}
+         {select('isPrescription', 'هل هو وصفة طبية', YES_NO, true)}
+         {select('isActive', 'نشط', YES_NO, true, 'true')}
+-        {text('manufacturer', 'المُصنع')}
++        {select('manufacturer', 'المُصنع', pairs(opts.manufacturers))}
+         {select('supplierId', 'المورد', opts.suppliers.map((c) => [c.id, c.name]))}
+-        {text('bigUnit', 'الوحدة الكبرى', true, { list: 'units' })}
+-        {text('unit', 'الوحدة الصغرى', true, { list: 'units' })}
++        {select('bigUnit', 'الوحدة الكبرى', pairs(opts.units), true)}
++        {select('unit', 'الوحدة الصغرى', pairs(opts.units), true)}
+         {text('conversionFactor', 'معامل التحويل', true, { type: 'number', min: 1, defaultValue: val('conversionFactor', '1') })}
+         {select('itemType', 'النوع', [['drug', 'دواء'], ['supply', 'مستلزم'], ['other', 'صنف آخر']], true)}
+         {text('minQty', 'حد الطلب', false, { type: 'number', min: 0 })}
+@@ -128,7 +128,6 @@ export default function Items() {
+         {area('description', 'الوصف')}
+         {area('notes', 'ملاحظات')}
+         {area('sideEffects', 'الآثار الجانبية')}
+-        <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+         <div style={{ gridColumn: '1 / -1' }}>
+           <button>{editing ? 'حفظ التعديل' : 'إضافة'}</button>
+           {editing && <button type="button" onClick={() => setEditing(null)}>إلغاء</button>}
+diff --git a/web/src/pages/Permissions.tsx b/web/src/pages/Permissions.tsx
+index 3d2173b..08c0d69 100644
+--- a/web/src/pages/Permissions.tsx
++++ b/web/src/pages/Permissions.tsx
+@@ -11,6 +11,15 @@ interface U {
+ }
+ 
+ const labels: Record<string, string> = {
++  'screen.item-financial-categories': 'شاشة: الفئات المالية للأصناف',
++  'screen.item-categories': 'شاشة: فئات الأصناف',
++  'screen.item-pricing-categories': 'شاشة: فئات التسعير للأصناف',
++  'screen.item-units': 'شاشة: وحدات الأصناف',
++  'screen.store-items': 'شاشة: أصناف المخازن الفرعية',
++  'screen.supplier-items': 'شاشة: الأدوية / الأصناف الموردة',
++  'screen.purchase-prices': 'شاشة: سعر الشراء للأصناف',
++  'screen.manufacturers': 'شاشة: الشركات المُصنعة',
++  'screen.store-financial': 'شاشة: التصنيف المالي للمخازن الرئيسية',
+   'screen.finance': 'شاشة: المالية',
+   'screen.patient-reports': 'شاشة: تقارير المرضى',
+   'screen.financial-reports': 'شاشة: التقارير المالية',
+diff --git a/web/src/pages/StockMenu.tsx b/web/src/pages/StockMenu.tsx
+index 6f4d70c..271df3c 100644
+--- a/web/src/pages/StockMenu.tsx
++++ b/web/src/pages/StockMenu.tsx
+@@ -18,6 +18,20 @@ export default function StockMenu() {
+         ['/stock-reports', 'تقارير المخازن'],
+       ],
+     ],
++    [
++      'إعدادات الأصناف',
++      [
++        ['/item-financial-categories', 'الفئات المالية للأصناف'],
++        ['/item-categories', 'فئات الأصناف'],
++        ['/item-pricing-categories', 'فئات التسعير للأصناف'],
++        ['/item-units', 'وحدات الأصناف'],
++        ['/store-items', 'أصناف المخازن الفرعية'],
++        ['/supplier-items', 'الأدوية / الأصناف الموردة'],
++        ['/purchase-prices', 'سعر الشراء للأصناف'],
++        ['/manufacturers', 'الشركات المُصنعة'],
++        ['/store-financial', 'التصنيف المالي للمخازن الرئيسية'],
++      ],
++    ],
+     [
+       'المشتريات',
+       [
