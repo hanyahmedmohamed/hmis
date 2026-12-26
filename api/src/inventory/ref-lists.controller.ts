@@ -10,7 +10,7 @@ export class RefDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
-const KINDS = ['countries', 'nationalities', 'currencies', 'departments', 'symptoms', 'diagnoses', 'body-parts', 'joints', 'visit-types', 'referrals', 'payment-methods'];
+const KINDS = ['countries', 'nationalities', 'currencies', 'departments', 'symptoms', 'diagnoses', 'body-parts', 'joints', 'visit-types', 'referrals', 'payment-methods', 'lab-samples', 'lab-units', 'devices', 'fingerprint-devices'];
 const check = (kind: string) => {
   if (!KINDS.includes(kind)) throw new BadRequestException('نوع غير معروف');
 };

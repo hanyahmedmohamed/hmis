@@ -10,4 +10,8 @@ export const REF_KINDS: Record<string, string> = {
   'visit-types': 'أنواع الزيارات',
   'referrals': 'الإحالات',
   'payment-methods': 'طرق الدفع',
+  'lab-samples': 'عينات المختبر الطبي',
+  'lab-units': 'الوحدات المعملية',
+  'devices': 'الأجهزة',
+  'fingerprint-devices': 'آلات بصمات الأصابع',
 };

@@ -32,6 +32,8 @@ export default function RefList() {
 }
 
 function List({ kind }: { kind: string }) {
+  // آلة البصمة بيتسجل عنوانها على الشبكة في خانة الكود
+  const codeLabel = kind === 'fingerprint-devices' ? 'العنوان (IP:Port)' : 'الكود';
   const [rows, setRows] = useState<Row[]>([]);
   const [edit, setEdit] = useState<Row | null>(null);
   const [search, setSearch] = useState('');
@@ -63,13 +65,13 @@ function List({ kind }: { kind: string }) {
       <form key={edit?.id ?? 'new'} onSubmit={save}>
         <input name="name" placeholder="الاسم" defaultValue={edit?.name} required />
         <input name="nameEn" placeholder="الاسم بالإنجليزي" defaultValue={edit?.nameEn ?? ''} />
-        <input name="code" placeholder="الكود" defaultValue={edit?.code ?? ''} />
+        <input name="code" placeholder={codeLabel} defaultValue={edit?.code ?? ''} />
         <button type="submit">{edit ? 'حفظ التعديل' : 'إضافة'}</button>
         {edit && <button type="button" onClick={() => setEdit(null)}>إلغاء</button>}
       </form>
       <input placeholder="بحث" value={search} onChange={(e) => setSearch(e.target.value)} />
       <table style={{ width: '100%', textAlign: 'right' }}>
-        <thead><tr><th>الكود</th><th>الاسم</th><th>بالإنجليزي</th><th>الحالة</th><th /></tr></thead>
+        <thead><tr><th>{codeLabel}</th><th>الاسم</th><th>بالإنجليزي</th><th>الحالة</th><th /></tr></thead>
         <tbody>
           {rows.filter((r) => `${r.code} ${r.name} ${r.nameEn}`.toLowerCase().includes(search.toLowerCase())).map((r) => (
             <tr key={r.id}>

@@ -84,6 +84,7 @@ export default function Dashboard() {
       [
         ['/stock', 'المخازن والمشتريات (الجديد)'],
         ['/setup', 'البيانات الأساسية'],
+        ['/pricing-upload', 'تحميل تسعير الخدمات', can('prices.manage')],
         ['/inventory', 'المخازن (القديم)', can('inventory.manage')],
         ['/purchases', 'أوامر الشراء (القديم)', any('inventory.manage', 'purchase.approve')],
       ],
