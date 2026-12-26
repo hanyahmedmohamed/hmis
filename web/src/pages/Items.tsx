@@ -6,7 +6,6 @@ import { api } from '../api';
 type Item = Record<string, string | number | boolean | null> & { id: string; code: string | null; name: string; unit: string; minQty: number; qty: number; avgCost: string; category: string | null };
 
 const NUMS = ['minQty', 'conversionFactor', 'barcodeCopies'];
-const UNITS = ['كيلو', 'جرام', 'لتر', 'علبة', 'شريط', 'قرص', 'أمبول', 'فيال', 'زجاجة', 'كرتونة', 'قطعة'];
 const YES_NO: [string, string][] = [['true', 'نعم'], ['false', 'لا']];
 interface Cat { id: string; name: string }
 interface Store { id: string; name: string }
@@ -28,7 +27,7 @@ export default function Items() {
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState<Item | null>(null);
   const [formKey, setFormKey] = useState(0);
-  const [opts, setOpts] = useState<{ financial: string[]; suppliers: Cat[] }>({ financial: [], suppliers: [] });
+  const [opts, setOpts] = useState<{ financial: string[]; pricing: string[]; units: string[]; manufacturers: string[]; suppliers: Cat[] }>({ financial: [], pricing: [], units: [], manufacturers: [], suppliers: [] });
 
   const load = () => {
     api.get('/items/form-options').then((r) => setOpts(r.data)).catch((e) => setMsg(errMsg(e)));
@@ -82,6 +81,7 @@ export default function Items() {
         {list.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
     ), required);
+  const pairs = (list: string[]): [string, string][] => list.map((v) => [v, v]);
   const area = (name: string, label: string) => field(label, <textarea name={name} rows={2} defaultValue={val(name)} />);
   const active = items.filter((i) => i.isActive);
 
@@ -109,17 +109,17 @@ export default function Items() {
         {text('barcode', 'الباركود')}
         {select('financialCategory', 'التصنيف المالي', opts.financial.map((c) => [c, c]), true)}
         {select('categoryId', 'التصنيف', cats.map((c) => [c.id, c.name]), true)}
-        {text('pricingCategory', 'تصنيف التسعير')}
+        {select('pricingCategory', 'تصنيف التسعير', pairs(opts.pricing))}
         {select('excluded', 'مستثني', YES_NO, false, 'false')}
         {text('code', 'الكود', true, { dir: 'ltr' })}
         {select('hasExpiry', 'هل له تاريخ انتهاء صلاحية', YES_NO, true)}
         {select('isStock', 'هل هو صنف جردي', YES_NO, true)}
         {select('isPrescription', 'هل هو وصفة طبية', YES_NO, true)}
         {select('isActive', 'نشط', YES_NO, true, 'true')}
-        {text('manufacturer', 'المُصنع')}
+        {select('manufacturer', 'المُصنع', pairs(opts.manufacturers))}
         {select('supplierId', 'المورد', opts.suppliers.map((c) => [c.id, c.name]))}
-        {text('bigUnit', 'الوحدة الكبرى', true, { list: 'units' })}
-        {text('unit', 'الوحدة الصغرى', true, { list: 'units' })}
+        {select('bigUnit', 'الوحدة الكبرى', pairs(opts.units), true)}
+        {select('unit', 'الوحدة الصغرى', pairs(opts.units), true)}
         {text('conversionFactor', 'معامل التحويل', true, { type: 'number', min: 1, defaultValue: val('conversionFactor', '1') })}
         {select('itemType', 'النوع', [['drug', 'دواء'], ['supply', 'مستلزم'], ['other', 'صنف آخر']], true)}
         {text('minQty', 'حد الطلب', false, { type: 'number', min: 0 })}
@@ -128,7 +128,6 @@ export default function Items() {
         {area('description', 'الوصف')}
         {area('notes', 'ملاحظات')}
         {area('sideEffects', 'الآثار الجانبية')}
-        <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
         <div style={{ gridColumn: '1 / -1' }}>
           <button>{editing ? 'حفظ التعديل' : 'إضافة'}</button>
           {editing && <button type="button" onClick={() => setEditing(null)}>إلغاء</button>}

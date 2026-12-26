@@ -19,6 +19,20 @@ export default function StockMenu() {
       ],
     ],
     [
+      'إعدادات الأصناف',
+      [
+        ['/item-financial-categories', 'الفئات المالية للأصناف'],
+        ['/item-categories', 'فئات الأصناف'],
+        ['/item-pricing-categories', 'فئات التسعير للأصناف'],
+        ['/item-units', 'وحدات الأصناف'],
+        ['/store-items', 'أصناف المخازن الفرعية'],
+        ['/supplier-items', 'الأدوية / الأصناف الموردة'],
+        ['/purchase-prices', 'سعر الشراء للأصناف'],
+        ['/manufacturers', 'الشركات المُصنعة'],
+        ['/store-financial', 'التصنيف المالي للمخازن الرئيسية'],
+      ],
+    ],
+    [
       'المشتريات',
       [
         ['/purchase-requests', 'طلبات الشراء والاعتماد'],

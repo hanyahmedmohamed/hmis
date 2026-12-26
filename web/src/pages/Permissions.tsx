@@ -11,6 +11,15 @@ interface U {
 }
 
 const labels: Record<string, string> = {
+  'screen.item-financial-categories': 'شاشة: الفئات المالية للأصناف',
+  'screen.item-categories': 'شاشة: فئات الأصناف',
+  'screen.item-pricing-categories': 'شاشة: فئات التسعير للأصناف',
+  'screen.item-units': 'شاشة: وحدات الأصناف',
+  'screen.store-items': 'شاشة: أصناف المخازن الفرعية',
+  'screen.supplier-items': 'شاشة: الأدوية / الأصناف الموردة',
+  'screen.purchase-prices': 'شاشة: سعر الشراء للأصناف',
+  'screen.manufacturers': 'شاشة: الشركات المُصنعة',
+  'screen.store-financial': 'شاشة: التصنيف المالي للمخازن الرئيسية',
   'screen.finance': 'شاشة: المالية',
   'screen.patient-reports': 'شاشة: تقارير المرضى',
   'screen.financial-reports': 'شاشة: التقارير المالية',
