@@ -1,6 +1,7 @@
 import EmployeeFile from './pages/EmployeeFile';
 import Hr from './pages/Hr';
 import './lang';
+import RefList, { RefMenu } from './pages/RefLists';
 import { NameList, StoreFinancial, StoreItems, SupplierItems } from './pages/ItemSetup';
 import Categories from './pages/Categories';
 import Catalog from './pages/Catalog';
@@ -172,6 +173,8 @@ export default function App() {
 <Route path="/purchase-prices" element={<Protected><SupplierItems key="prices" view="prices" /></Protected>} />
 <Route path="/manufacturers" element={<Protected><NameList key="manufacturer" kind="manufacturer" /></Protected>} />
 <Route path="/store-financial" element={<Protected><StoreFinancial /></Protected>} />
+<Route path="/setup" element={<Protected><RefMenu /></Protected>} />
+<Route path="/setup/:kind" element={<Protected><RefList /></Protected>} />
 <Route path="/stock" element={<Protected><StockMenu /></Protected>} />
 <Route path="/stock-reports" element={<Protected><StockReports /></Protected>} />
 <Route path="/adjustments" element={<Protected><Adjustments /></Protected>} />
