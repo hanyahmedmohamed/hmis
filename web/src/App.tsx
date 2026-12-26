@@ -59,6 +59,7 @@ import Suppliers from './pages/Suppliers';
 import IssuesDispense from './pages/IssuesDispense';
 import Clinics from './pages/Clinics';
 import Charges from './pages/Charges';
+import SurgeryRegistration from './pages/SurgeryRegistration';
 
 function Protected({
   children,
@@ -100,6 +101,7 @@ export default function App() {
           <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
           <Route path="/invoices" element={<Protected><Invoices /></Protected>} />
           
+          <Route path="/surgery-admission" element={<Protected><SurgeryRegistration /></Protected>} />
           <Route path="/wards" element={<Protected><Wards /></Protected>} />
           <Route path="/rooms" element={<Protected adminOnly><Rooms /></Protected>} />
           <Route path="/pharmacy" element={<Protected><Pharmacy /></Protected>} />

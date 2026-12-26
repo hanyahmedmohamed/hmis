@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { PricesController } from '../inventory/prices.controller';
+import { syncExtras } from '../inventory/sync-extras';
 
 // الدخول المفتوح للمريض، وإلا آخر زيارة في آخر 7 أيام
 export async function openAdmission(m: EntityManager, patientId: string) {
@@ -37,21 +38,23 @@ export async function chargeOrder(
   const quote = await new PricesController(db).quoteBasket([{ serviceId: svc.id, qty: 1 }], companyId ?? undefined, listId ?? undefined);
   const lab = 'labOrderId' in order;
   await m.query(
-    `INSERT INTO "patient_charges" ("kind", "patientId", "visitId", "admissionId", "companyId", "serviceId", "category", "description", "qty", "unitPrice", "labOrderId", "radOrderId", "createdBy")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10, $11, $12)`,
+    `INSERT INTO "patient_charges" ("kind", "patientId", "visitId", "admissionId", "companyId", "serviceId", "category", "description", "qty", "unitPrice", "labOrderId", "radOrderId", "createdBy", "feePct")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10, $11, $12, $13)`,
     [a ? 'inpatient' : 'outpatient', patientId, v?.id ?? null, a?.id ?? null, companyId, svc.id, svc.category, svc.name,
-      quote.lines[0].unitPrice, lab ? order.labOrderId : null, lab ? null : order.radOrderId, by],
+      quote.lines[0].unitPrice, lab ? order.labOrderId : null, lab ? null : order.radOrderId, by, quote.feeLines[0]?.pct ?? 0],
   );
+  await syncExtras(m, a?.id ?? v!.id);
   await m.query(`UPDATE "${lab ? 'lab_orders' : 'radiology_orders'}" SET "released" = $2 WHERE "id" = $1`,
     [lab ? order.labOrderId : order.radOrderId, released]);
 }
 
 // إلغاء الطلب يلغي تحميله، إلا لو اتدفع أو نزل في فاتورة
 export async function cancelOrderCharge(m: EntityManager, column: 'labOrderId' | 'radOrderId', orderId: string) {
-  const rows: { status: string; invoiceId: string | null }[] = await m.query(
-    `SELECT "status", "invoiceId" FROM "patient_charges" WHERE "${column}" = $1 AND "status" <> 'cancelled' FOR UPDATE`, [orderId]);
+  const rows: { status: string; invoiceId: string | null; refId: string }[] = await m.query(
+    `SELECT "status", "invoiceId", COALESCE("visitId", "admissionId") AS "refId" FROM "patient_charges" WHERE "${column}" = $1 AND "status" <> 'cancelled' FOR UPDATE`, [orderId]);
   if (rows.some((r) => r.status === 'paid' || r.invoiceId)) {
     throw new BadRequestException('الطلب اتدفع أو نزل في فاتورة، محتاج مرتجع');
   }
   await m.query(`UPDATE "patient_charges" SET "status" = 'cancelled' WHERE "${column}" = $1`, [orderId]);
+  if (rows.length) await syncExtras(m, rows[0].refId);
 }

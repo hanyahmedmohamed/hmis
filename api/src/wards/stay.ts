@@ -1,10 +1,10 @@
 // حساب الإقامة (من غير داتابيز): كل 24 ساعة من وقت الدخول = يوم، وأي جزء من اليوم بيتحسب يوم
 import { billableDays } from '../common/rules';
 
-export interface DayLine { name: string; qty: number; unitCents: number }
+export interface DayLine { name: string; qty: number; unitCents: number; category?: string; fee?: boolean }
 // فترة = من وقت معيّن المريض على سرير ليه بنود يومية معيّنة
 export interface Segment { from: string; label: string; bedId?: string; lines: DayLine[] }
-export interface ChargeLine { description: string; quantity: number; unitCents: number }
+export interface ChargeLine { description: string; quantity: number; unitCents: number; category?: string; serviceId?: string | null; key?: string; feeOf?: string }
 
 const DAY_MS = 86_400_000;
 
@@ -29,7 +29,8 @@ export function stayCharges(segments: Segment[], to: Date, ops: { stayDays: numb
     for (const l of seg.lines) {
       const description = `${l.name} (${seg.label})`;
       const key = `${description}|${l.unitCents}`;
-      const line = map.get(key) ?? { description, quantity: 0, unitCents: l.unitCents };
+      const category = l.category ?? 'إقامة';
+      const line: ChargeLine = map.get(key) ?? { description, quantity: 0, unitCents: l.unitCents, category, ...(l.fee ? { feeOf: `stay:${category}` } : { key: `stay:${category}` }) };
       line.quantity += l.qty;
       map.set(key, line);
     }
@@ -38,16 +39,37 @@ export function stayCharges(segments: Segment[], to: Date, ops: { stayDays: numb
   return { days, lines, totalCents: lines.reduce((s, l) => s + l.quantity * l.unitCents, 0) };
 }
 
-// الخدمات اللي جوه الباكدج متتحسبش تاني، واللي يزيد عن العدد ينزل بسعره
-export function coverIncluded<T extends { serviceId?: string | null; quantity: number }>(
+// خدمات العملية متتحسبش تاني، واللي يزيد عن العدد ينزل بسعره
+// السطور التابعة (خدمة طبية وخصم باكدج) بتقل بنفس نسبة البند الأصلي
+export function coverIncluded<T extends { id?: string | null; parentId?: string | null; serviceId?: string | null; quantity: number; unitCents?: number; unitPrice?: string | number }>(
   lines: T[],
   operations: { services?: { serviceId: string; qty: number }[] }[],
 ): T[] {
   const left = new Map<string, number>();
   for (const s of operations.flatMap((o) => o.services ?? [])) left.set(s.serviceId, (left.get(s.serviceId) ?? 0) + s.qty);
-  return lines.flatMap((l) => {
+  const kept = new Map<string, { qty: number; of: number }>();
+  const mains = new Map<T, number>();
+  for (const l of lines.filter((x) => !x.parentId)) {
     const free = Math.min(l.quantity, left.get(l.serviceId ?? '') ?? 0);
     if (free) left.set(l.serviceId!, left.get(l.serviceId!)! - free);
-    return l.quantity > free ? [{ ...l, quantity: l.quantity - free }] : [];
+    mains.set(l, l.quantity - free);
+    if (l.id) kept.set(l.id, { qty: l.quantity - free, of: l.quantity });
+  }
+  return lines.flatMap((l) => {
+    if (!l.parentId) {
+      const quantity = mains.get(l)!;
+      return quantity > 0 ? [{ ...l, quantity }] : [];
+    }
+    const p = kept.get(l.parentId);
+    if (!p || p.qty === p.of) return [l];
+    if (p.qty === 0) return [];
+    const price = l.unitCents ?? Math.round(Number(l.unitPrice) * 100);
+    if (price < 0) return [{ ...l, quantity: Math.min(l.quantity, p.qty) }];
+    // الخدمة الطبية على اللي المريض بيدفعه فعلاً، بعد خصم العملية والباكدج
+    const packed = lines.filter((x) => x.parentId === l.parentId && Number(x.unitCents ?? x.unitPrice) < 0).reduce((s, x) => s + x.quantity, 0);
+    const paying = p.qty - Math.min(packed, p.qty);
+    if (paying === 0) return [];
+    const cents = Math.round((price * paying) / (p.of - packed));
+    return [{ ...l, ...(l.unitCents !== undefined ? { unitCents: cents } : { unitPrice: cents / 100 }) }];
   });
 }

@@ -3,9 +3,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { Invoice, InvoiceItem, InvoiceStatus } from '../billing/invoice.entity';
 import { insurerShare } from '../billing/insurer';
+import { companyShares } from '../billing/shares';
+import { byLine, printShares, PrintInvoice } from '../billing/print-shares';
 import { patientItems } from '../billing/unbilled';
 import { PatientsService } from '../patients/patients.service';
 import { dayLines, operationSnapshot } from './stay-pricing';
+import { SurgeryAdmissionDto } from './dto/surgery-admission.dto';
 import { coverIncluded } from './stay';
 import { AdmitDto } from './dto/admit.dto';
 import { Admission, Bed, BedStatus } from './ward.entity';
@@ -52,15 +55,19 @@ export class WardsService implements OnModuleInit {
         const used = toCents(rows.find((x) => x.drug === drug)?.amount ?? '0');
         const limit = fromCents(ops.reduce((s, o) => s + toCents(o[key]), 0));
         usage.push({ label, used: fromCents(used), limit });
-        if (used > toCents(limit)) extra.push({ description: `${label} زيادة عن حد العملية`, quantity: 1, unitCents: used - toCents(limit) });
+        if (used > toCents(limit)) extra.push({ description: `${label} زيادة عن حد العملية`, quantity: 1, unitCents: used - toCents(limit), category: label });
       }
-      const heads = ops.map((o) => ({ description: `عملية ${o.name}`, quantity: 1, unitCents: o.priceCents }));
+      // الخدمة الطبية للعملية سطر لوحدها
+      const heads = ops.flatMap((o, i) => [
+        { description: `عملية ${o.name}`, quantity: 1, unitCents: o.priceCents - (o.feeCents ?? 0), category: o.category ?? 'عمليات', serviceId: o.serviceId, key: `op:${i}` },
+        ...(o.feeCents ? [{ description: `خدمة طبية ${o.category}: ${o.name}`, quantity: 1, unitCents: o.feeCents, category: o.category ?? 'عمليات', feeOf: `op:${i}` }] : []),
+      ]);
       r.lines.unshift(...heads);
       r.lines.push(...extra);
       r.totalCents += [...heads, ...extra].reduce((s, l) => s + l.unitCents, 0);
     }
     const carried = toCents(admission.accruedCharge);
-    if (carried) r.lines.unshift({ description: 'إقامة سابقة قبل التحويل', quantity: 1, unitCents: carried });
+    if (carried) r.lines.unshift({ description: 'إقامة سابقة قبل التحويل', quantity: 1, unitCents: carried, category: 'إقامة' });
     // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
     const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
     const fixed = [...r.lines]; // الإقامة والعملية، من غير الخدمات والمنصرف
@@ -68,6 +75,19 @@ export class WardsService implements OnModuleInit {
     r.lines.push(...added);
     r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
     return { ...r, fixed, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
+  }
+
+  async shares(admissionId: string) {
+    const admission = await this.admissions.findOne({ where: { id: admissionId } });
+    if (!admission || admission.dischargedAt) throw new BadRequestException('مفيش دخول مفتوح');
+    return this.dataSource.transaction(async (m) => {
+      const st = await this.statement(admission, new Date(), m);
+      const s = await companyShares(m, admission.companyId, admissionId, st.lines);
+      return {
+        company: s?.name ?? null,
+        lines: st.lines.map((l, i) => ({ id: 'id' in l ? l.id : undefined, description: l.description, total: (l.quantity * l.unitCents) / 100, company: (s?.company[i] ?? 0) / 100 })),
+      };
+    });
   }
 
   // الحساب لحد دلوقتي (قبل الخروج)
@@ -105,17 +125,17 @@ export class WardsService implements OnModuleInit {
     const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
     const supplies = admission.operation?.length ? '' : `
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, COALESCE(l."unitPrice", i."salePrice"), NULL::uuid
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, COALESCE(l."unitPrice", i."salePrice"), NULL::uuid, l."id", NULL::uuid
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE o."admissionId" = $1 AND ${supplyQty} > 0
        UNION ALL
-       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", COALESCE(s."unitPrice", i."salePrice"), NULL::uuid
+       SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", COALESCE(s."unitPrice", i."salePrice"), NULL::uuid, s."id", NULL::uuid
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
     const items = await db.query(
-      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid", x."serviceId"
+      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid", x."serviceId", x."id", x."parentId"
        FROM (
-         SELECT c."category" AS "department", sv."code" AS "code", c."description" AS "name", c."createdAt" AS "date", c."qty" AS "qty", c."unitPrice" AS "unitPrice", c."serviceId" AS "serviceId"
+         SELECT c."category" AS "department", sv."code" AS "code", c."description" AS "name", c."createdAt" AS "date", c."qty" AS "qty", c."unitPrice" AS "unitPrice", c."serviceId" AS "serviceId", c."id" AS "id", c."parentId" AS "parentId"
          FROM "patient_charges" c LEFT JOIN "price_list" sv ON sv."id" = c."serviceId"
          WHERE c."admissionId" = $1 AND c."status" = 'unpaid'${supplies}
        ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"
@@ -142,6 +162,14 @@ export class WardsService implements OnModuleInit {
         )
       : [];
 
+    const printInvoices: PrintInvoice[] = out
+      ? await db.query(
+          `SELECT i."total", i."insurerShare", i."companyByLine" FROM "admissions" a JOIN "invoices" i ON i."id" = a."invoiceId" WHERE a."id" = $1 AND i."status" <> 'void'`,
+          [admissionId])
+      : [];
+    const s = out ? null : await companyShares(db.manager, admission.companyId, admissionId, st.lines);
+    const printLines = [...fixed, ...coverIncluded(items.map((i: { qty: number; serviceId: string | null }) => ({ ...i, quantity: Number(i.qty) })), admission.operation ?? []).map((i) => ({ ...i, qty: i.quantity }))];
+
     return {
       ...head,
       inpatient: true,
@@ -149,7 +177,7 @@ export class WardsService implements OnModuleInit {
       doctorName: null,
       admittedAt: admission.admittedAt,
       dischargedAt: out,
-      lines: [...fixed, ...coverIncluded(items.map((i: { qty: number; serviceId: string | null }) => ({ ...i, quantity: Number(i.qty) })), admission.operation ?? []).map((i) => ({ ...i, qty: i.quantity }))],
+      lines: printShares(printLines, printInvoices, s ? byLine(st.lines, s.company) : {}),
       numbers: invoices.map((i) => i.number),
       invoicePaid: invoices.reduce((s, i) => s + Number(i.paid), 0),
     };
@@ -166,7 +194,47 @@ export class WardsService implements OnModuleInit {
 
   // ---------- الدخول ----------
 
-  async admit(dto: AdmitDto) {
+  // تسجيل عملية: دخول + باكدج العملية + حجز أوضة العمليات، كله مع بعض أو ولا حاجة
+  async admitForSurgery(dto: SurgeryAdmissionDto) {
+    const checkIn = new Date(dto.checkIn);
+    const startsAt = new Date(dto.surgeryAt);
+    const endsAt = new Date(startsAt.getTime() + dto.durationMinutes * 60_000);
+    if (checkIn.getTime() > Date.now() + 5 * 60_000) throw new BadRequestException('تاريخ الدخول مينفعش يكون في المستقبل');
+    if (startsAt < checkIn) throw new BadRequestException('ميعاد العملية قبل تاريخ الدخول');
+    if (dto.checkOut.slice(0, 10) < dto.surgeryAt.slice(0, 10)) throw new BadRequestException('تاريخ الخروج قبل ميعاد العملية');
+    if (dto.insurerId && dto.cardExpiry && dto.cardExpiry.slice(0, 10) < dto.checkIn.slice(0, 10)) {
+      throw new BadRequestException('كارنيه التأمين منتهي');
+    }
+
+    return this.admit(dto, {
+      at: checkIn,
+      operationAt: startsAt,
+      after: async (m, admissionId) => {
+        const [theatre] = await m.query('SELECT "status" FROM "theatres" WHERE "id" = $1 FOR UPDATE', [dto.theatreId]);
+        if (!theatre) throw new NotFoundException('غرفة العمليات غير موجودة');
+        if (theatre.status !== 'active') throw new BadRequestException('غرفة العمليات في صيانة');
+        const [doctor] = await m.query('SELECT "id" FROM "doctors" WHERE "id" = $1', [dto.doctorId]);
+        if (!doctor) throw new NotFoundException('الطبيب غير موجود');
+        await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [dto.doctorId]);
+        const busy: { theatre: boolean }[] = await m.query(
+          `SELECT ("theatreId" = $1) AS "theatre" FROM "surgeries" WHERE ("theatreId" = $1 OR "surgeonId" = $2)
+             AND "status" IN ('scheduled', 'in_progress') AND "startsAt" < $4 AND "endsAt" > $3 LIMIT 1`,
+          [dto.theatreId, dto.doctorId, startsAt, endsAt]);
+        if (busy.length) throw new ConflictException(busy[0].theatre ? 'غرفة العمليات محجوزة في الوقت ده' : 'الجرّاح عنده عملية في نفس الوقت');
+        const [op] = await m.query('SELECT "name" FROM "price_list" WHERE "id" = $1', [dto.operationId]);
+        await m.query(
+          `INSERT INTO "surgeries" ("patientId", "surgeonId", "theatreId", "procedure", "startsAt", "endsAt", "anesthesia")
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [dto.patientId, dto.doctorId, dto.theatreId, op.name, startsAt, endsAt, dto.anesthesia]);
+        await m.query('UPDATE "patients" SET "insurerId" = $2 WHERE "id" = $1', [dto.patientId, dto.insurerId ?? null]);
+        const { doctorId, checkOut, cardNo, cardExpiry, referredBy, employer, accompanying, comment } = dto;
+        await m.query('UPDATE "admissions" SET "registration" = $2::jsonb WHERE "id" = $1',
+          [admissionId, JSON.stringify({ doctorId, checkOut, cardNo, cardExpiry, referredBy, employer, accompanying, comment })]);
+      },
+    });
+  }
+
+  async admit(dto: AdmitDto, extra?: { at: Date; operationAt: Date; after: (m: EntityManager, admissionId: string) => Promise<void> }) {
     const patient = await this.patientsService.findOne(dto.patientId);
     if (!patient) throw new NotFoundException('المريض غير موجود');
 
@@ -187,19 +255,19 @@ export class WardsService implements OnModuleInit {
       });
       if (open) throw new ConflictException('المريض عنده دخول مفتوح بالفعل');
 
-      const now = new Date();
+      const now = extra?.at ?? new Date();
 
       bed.status = BedStatus.Occupied;
       await manager.save(bed);
 
-      return manager.save(
+      const admission = await manager.save(
         manager.create(Admission, {
           patient,
           bed,
           reason: dto.reason ?? null,
           companyId,
           listId,
-          operation: operation ? [{ ...operation, addedAt: now.toISOString() }] : null,
+          operation: operation ? [{ ...operation, addedAt: (extra?.operationAt ?? now).toISOString() }] : null,
           dailyRate: this.dayTotal(day.lines),
           accruedCharge: '0.00',
           segments: [{ from: now.toISOString(), ...day }],
@@ -208,7 +276,13 @@ export class WardsService implements OnModuleInit {
           dischargedAt: null,
         }),
       );
+      await extra?.after(manager, admission.id);
+      return admission;
     });
+  }
+
+  theatres() {
+    return this.dataSource.query(`SELECT "id", "name" FROM "theatres" WHERE "status" = 'active' ORDER BY "name"`);
   }
 
   // ---------- العمليات ----------
@@ -283,11 +357,10 @@ export class WardsService implements OnModuleInit {
       );
       const number = `INV-${String(rows[0].nextval).padStart(8, '0')}`;
 
-      // التأمين بيتحسب للنقدي بس، الشركات الآجلة بتتحاسب كلها على الشركة
-      const [payer] = await manager.query(
-        'SELECT co."isCash" FROM "admissions" a LEFT JOIN "companies" co ON co."id" = a."companyId" WHERE a."id" = $1', [admissionId]);
-      const insurer = payer?.isCash === false
-        ? { name: null, cents: 0 }
+      // الآجل: نصيب الشركة حسب العقد. النقدي: تأمين المريض
+      const shares = await companyShares(manager, admission.companyId, admissionId, statement.lines);
+      const insurer = shares
+        ? { name: shares.name, cents: shares.total }
         : await insurerShare(manager, admission.patient.id, statement.totalCents);
 
       const invoice = await manager.save(
@@ -300,8 +373,9 @@ export class WardsService implements OnModuleInit {
           insurerShare: fromCents(insurer.cents),
           paid: '0.00',
           status: InvoiceStatus.Unpaid,
-          items: statement.lines.map((l) =>
+          items: statement.lines.map((l, i) =>
             manager.create(InvoiceItem, {
+              companyShare: shares ? fromCents(shares.company[i]) : null,
               description: l.description,
               quantity: l.quantity,
               unitPrice: fromCents(l.unitCents),
@@ -311,6 +385,9 @@ export class WardsService implements OnModuleInit {
       );
 
       await statement.markBilled(invoice.id);
+      if (shares) await manager.query('UPDATE "invoices" SET "companyByLine" = $2::jsonb WHERE "id" = $1', [invoice.id, JSON.stringify(byLine(statement.lines, shares.company))]);
+      await manager.query('UPDATE "invoices" SET "encounterId" = $2, "companyByCategory" = $3::jsonb WHERE "id" = $1',
+        [invoice.id, admissionId, shares ? JSON.stringify(shares.byCategory) : null]);
 
       await manager.query('UPDATE "admissions" SET "invoiceId" = $2 WHERE "id" = $1', [admissionId, invoice.id]);
 

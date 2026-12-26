@@ -32,7 +32,9 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
   const [qty, setQty] = useState<Record<string, number>>({});
   const [sel, setSel] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
-
+  const [copayType, setCopayType] = useState('');
+  const [copayValue, setCopayValue] = useState('');
+  const [split, setSplit] = useState<{ company: string | null; lines: { id?: string; description: string; total: number; company: number }[] } | null>(null);
   const enc = encs.find((e) => e.id === refId);
   const total = (c: Charge) => c.qty * Math.round(Number(c.unitPrice) * 100);
   const live = charges.filter((c) => c.status !== 'cancelled');
@@ -44,13 +46,32 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
 
   useEffect(() => { setRefId(''); setCharges([]); setSel([]); loadEncs(); if (kind === 'outpatient') api.get('/charges/companies').then((r) => setCompanies(r.data)); }, [kind]);
   useEffect(() => { setSel([]); loadCharges(); }, [refId]);
+  // تقسيم المريض / الشركة بيتحدث مع أي تغيير في البنود
+  useEffect(() => {
+    setSplit(null);
+    if (!refId || !charges.length) return;
+    let current = true;
+    api.get(kind === 'inpatient' ? `/admissions/${refId}/shares` : `/charges/visit/${refId}/shares`)
+      .then((r) => { if (current) setSplit(r.data); })
+      .catch(() => {}); // اللي مالوش صلاحية على الحساب بيشوف البنود من غير تقسيم
+    return () => { current = false; };
+  }, [charges]);
+
+  const shareOf = (c: Charge): [string, string] => {
+    if (!split || c.status !== 'unpaid' || c.invoiceId) return ['—', '—'];
+    if (!split.company) return [money(total(c) / 100), money(0)];
+    const l = split.lines.find((x) => x.id === c.id);
+    if (!l) return kind === 'inpatient' ? ['ضمن العملية', ''] : ['—', '—'];
+    return [money(l.total - l.company), money(l.company)];
+  };
 
   async function search() {
     try { setFound((await api.get('/charges/services', { params: { q } })).data); } catch (e) { setMsg(errMsg(e)); }
   }
   async function add(s: Svc) {
     try {
-      await api.post('/charges', { kind, refId, serviceId: s.id, qty: qty[s.id] || 1 });
+      await api.post('/charges', { kind, refId, serviceId: s.id, qty: qty[s.id] || 1, ...(copayType && copayValue !== '' ? { copayType, copayValue: Number(copayValue) } : {}) });
+      setCopayType(''); setCopayValue(''); setSplit(null);
       setMsg(`تمت إضافة ${s.name}`); loadCharges();
     } catch (e) { setMsg(errMsg(e)); }
   }
@@ -134,6 +155,14 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
           {enc.companyId && <div style={{ display: 'flex', gap: 8 }}>
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="اسم الخدمة" style={{ padding: 8, flex: 1 }} />
             <button onClick={search}>بحث</button>
+            {user?.role === 'admin' && (
+              <>
+                <select value={copayType} onChange={(e) => setCopayType(e.target.value)}>
+                  <option value="">التحمّل: حسب العقد</option><option value="pct">نسبة %</option><option value="amount">مبلغ للوحدة</option>
+                </select>
+                {copayType && <input type="number" min={0} step="0.01" value={copayValue} onChange={(e) => setCopayValue(e.target.value)} placeholder="القيمة" style={{ width: 80 }} />}
+              </>
+            )}
           </div>}
           {enc.companyId && found.length > 0 && (
             <table style={{ width: '100%', marginTop: 8 }}>
@@ -151,13 +180,14 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
 
           <h3>الخدمات المحمّلة</h3>
           <table style={{ width: '100%' }}>
-            <thead><tr><th></th><th>الخدمة</th><th>القسم</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>الحساب</th><th>التنفيذ</th><th></th></tr></thead>
+            <thead><tr><th></th><th>الخدمة</th><th>القسم</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>على المريض</th><th>على الشركة</th><th>الحساب</th><th>التنفيذ</th><th></th></tr></thead>
             <tbody>
               {charges.map((c) => (
                 <tr key={c.id} style={{ opacity: c.status === 'cancelled' ? 0.5 : 1 }}>
                   <td>{canPay && payable.some((p) => p.id === c.id) && <input type="checkbox" checked={sel.includes(c.id)} onChange={() => toggle(c.id)} />}</td>
                   <td>{c.description}</td><td>{c.category}</td><td>{c.qty}</td>
                   <td>{money(Number(c.unitPrice))}</td><td>{money(total(c) / 100)}</td>
+                  {c.status === 'cancelled' ? <><td /><td /></> : <><td>{shareOf(c)[0]}</td><td>{shareOf(c)[1]}</td></>}
                   <td>{c.invoiceId ? 'في فاتورة' : c.status === 'unpaid' && !c.isCash ? 'على الشركة' : STATUS[c.status]}</td>
                   <td>{c.labStatus || c.radStatus ? EXEC[(c.labStatus ?? c.radStatus)!] : ''}</td>
                   <td>{c.status === 'unpaid' && !c.invoiceId && <button onClick={() => cancel(c.id)}>إلغاء</button>}</td>
@@ -166,6 +196,13 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
             </tbody>
           </table>
           <p>إجمالي البنود: <b>{money(sum(live))}</b></p>
+          {split?.company && (
+            <p>
+              كل اللي لسه منزلش في فاتورة{kind === 'inpatient' ? ' (بالإقامة والعمليات)' : ''}: على المريض{' '}
+              <b>{money(split.lines.reduce((t, l) => t + l.total - l.company, 0))}</b>، وعلى {split.company}{' '}
+              <b>{money(split.lines.reduce((t, l) => t + l.company, 0))}</b>
+            </p>
+          )}
           {canPay && payable.length > 0 && (
             <button onClick={pay} disabled={!sel.length} style={{ padding: 10 }}>تحصيل المحدد ({money(selTotal)}) وإصدار إيصال</button>
           )}

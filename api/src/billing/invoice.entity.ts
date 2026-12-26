@@ -58,6 +58,9 @@ export class Invoice {
 
 @Entity('invoice_items')
 export class InvoiceItem {
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  companyShare: string | null;
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

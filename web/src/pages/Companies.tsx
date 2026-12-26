@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { both, searchText } from '../names';
+import CompanyCopay from './CompanyCopay';
 
 interface List { id: string; name: string; nameEn: string | null }
 interface Company { id: string; name: string; nameEn: string | null; listId: string; discountPct: string }
@@ -20,7 +21,7 @@ const SHOW_MAX = 100;
 
 export default function Companies() {
   useLang();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [lists, setLists] = useState<List[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
@@ -188,6 +189,8 @@ export default function Companies() {
               </tbody>
             </table>
           </section>
+
+          {user?.role === 'admin' && <CompanyCopay key={companyId} companyId={companyId} />}
 
           <section style={box}>
             <h3 style={{ marginTop: 0 }}>{t("أسعار القايمة المربوطة")}</h3>

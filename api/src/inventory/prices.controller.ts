@@ -19,9 +19,8 @@ export class PriceDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price: number;
 }
 export class PackageItemDto {
-  @IsString() category: string;
-  @IsString() @MinLength(2) description: string;
-  @IsInt() @Min(1) qty: number;
+  @IsUUID() serviceId: string;
+  @IsInt() @Min(1) @Max(1000) qty: number;
 }
 export class NameDto {
   @IsString() @MinLength(2) name: string;
@@ -147,7 +146,10 @@ export class PricesController {
   async addPackageItem(@Param('id', ParseUUIDPipe) id: string, @Body() d: PackageItemDto) {
     const [p] = await this.db.query('SELECT "category" FROM "price_list" WHERE "id" = $1', [id]);
     if (!p || p.category !== 'باكدجات') throw new BadRequestException('مش باكدج');
-    await this.db.query('INSERT INTO "package_items" ("packageId", "category", "description", "qty") VALUES ($1, $2, $3, $4)', [id, d.category, d.description, d.qty]);
+    const [s] = await this.db.query('SELECT "name", "category" FROM "price_list" WHERE "id" = $1', [d.serviceId]);
+    if (!s) throw new BadRequestException('الخدمة مش موجودة');
+    if (['باكدجات', 'أدوية', 'مستلزمات'].includes(s.category)) throw new BadRequestException('اختار خدمة، مش باكدج أو دوا أو مستلزم');
+    await this.db.query('INSERT INTO "package_items" ("packageId", "serviceId", "category", "description", "qty") VALUES ($1, $2, $3, $4, $5)', [id, d.serviceId, s.category, s.name, d.qty]);
     return { ok: true };
   }
 

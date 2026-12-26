@@ -7,6 +7,8 @@ export interface OperationSnapshot {
   serviceId: string;
   name: string;
   priceCents: number;
+  category?: string;
+  feeCents?: number; // الخدمة الطبية، من ضمن priceCents
   stayDays: number;
   addedAt?: string; // يوم العملية
   suppliesLimit: string;

@@ -1,19 +1,22 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
 import { PricesController } from './prices.controller';
 import { repriceCharges } from './reprice-charges';
+import { syncExtras } from './sync-extras';
+import { companyShares } from '../billing/shares';
+import { byLine, printShares, PrintInvoice } from '../billing/print-shares';
 import { patientItems } from '../billing/unbilled';
 import { insurerShare } from '../billing/insurer';
 import { fromCents } from '../common/rules';
 
 const LAB = 'تحاليل';
 const RAD = 'أشعة';
-// الأدوية والمستلزمات بتتحمل من أوردرات المخزن. الباكدج بيتحمل بسعره كبند واحد
+// الأدوية والمستلزمات بتتحمل من أوردرات المخزن. الباكدج بيتحمل بسعره، واللي جواه بيتخصم من الخدمات
 const EXCLUDED = ['أدوية', 'مستلزمات'];
 
 export class AddChargeDto {
@@ -21,6 +24,8 @@ export class AddChargeDto {
   @IsUUID() refId: string; // visitId للخارجي، admissionId للداخلي
   @IsUUID() serviceId: string;
   @IsInt() @Min(1) @Max(1000) qty: number;
+  @IsOptional() @IsIn(['pct', 'amount']) copayType?: 'pct' | 'amount';
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) copayValue?: number;
 }
 export class PayChargesDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) chargeIds: string[];
@@ -128,7 +133,7 @@ export class ChargesController {
   @Roles(Role.Admin, Role.Receptionist)
   invoiceVisit(@Param('id', ParseUUIDPipe) id: string) {
     return this.db.transaction(async (m) => {
-      const [v] = await m.query('SELECT v."patientId", (SELECT co."isCash" FROM "companies" co WHERE co."id" = v."companyId") AS "isCash" FROM "visits" v WHERE v."id" = $1 FOR UPDATE', [id]);
+      const [v] = await m.query('SELECT v."patientId", v."companyId", (SELECT co."isCash" FROM "companies" co WHERE co."id" = v."companyId") AS "isCash" FROM "visits" v WHERE v."id" = $1 FOR UPDATE', [id]);
       if (!v) throw new NotFoundException('الزيارة مش موجودة');
       const items = await patientItems(m, { visitId: id });
       const lines = [...items.charges, ...items.supplies, ...items.rx];
@@ -137,15 +142,40 @@ export class ChargesController {
       const [seq] = await m.query(`SELECT nextval('invoice_seq') AS "n"`);
       const number = `INV-${String(seq.n).padStart(8, '0')}`;
       const [inv] = await m.query('INSERT INTO "invoices" ("number", "patientId", "total") VALUES ($1, $2, $3) RETURNING "id"', [number, v.patientId, total]);
-      if (v.isCash !== false) {
+      const shares = await companyShares(m, v.companyId, id, lines);
+      if (shares) {
+        await m.query(
+          `UPDATE "invoices" SET "insurerName" = $2, "insurerShare" = $3, "encounterId" = $4, "companyByCategory" = $5::jsonb,
+             "status" = CASE WHEN "total" = $3::numeric AND "total" > 0 THEN 'paid' ELSE "status"::text END::invoices_status_enum WHERE "id" = $1`,
+          [inv.id, shares.name, fromCents(shares.total), id, JSON.stringify(shares.byCategory)]);
+      } else {
         const i = await insurerShare(m, v.patientId, lines.reduce((s, l) => s + l.quantity * l.unitCents, 0));
         if (i.cents) await m.query('UPDATE "invoices" SET "insurerName" = $2, "insurerShare" = $3 WHERE "id" = $1', [inv.id, i.name, fromCents(i.cents)]);
       }
-      for (const l of lines) {
-        await m.query('INSERT INTO "invoice_items" ("invoiceId", "description", "quantity", "unitPrice") VALUES ($1, $2, $3, $4)', [inv.id, l.description, l.quantity, fromCents(l.unitCents)]);
+      for (const [n, l] of lines.entries()) {
+        await m.query('INSERT INTO "invoice_items" ("invoiceId", "description", "quantity", "unitPrice", "companyShare") VALUES ($1, $2, $3, $4, $5)',
+          [inv.id, l.description, l.quantity, fromCents(l.unitCents), shares ? fromCents(shares.company[n]) : null]);
       }
       await items.markBilled(inv.id);
+      if (shares) await m.query('UPDATE "invoices" SET "companyByLine" = $2::jsonb WHERE "id" = $1', [inv.id, JSON.stringify(byLine(lines, shares.company))]);
       return { number, total };
+    });
+  }
+
+  // معاينة تقسيم اللي لسه منزلش في فاتورة
+  @Get('visit/:id/shares')
+  @Roles(Role.Admin, Role.Receptionist)
+  visitShares(@Param('id', ParseUUIDPipe) id: string) {
+    return this.db.transaction(async (m) => {
+      const [v] = await m.query('SELECT "companyId" FROM "visits" WHERE "id" = $1', [id]);
+      if (!v) throw new NotFoundException('الزيارة مش موجودة');
+      const items = await patientItems(m, { visitId: id });
+      const lines = [...items.charges, ...items.supplies, ...items.rx];
+      const s = await companyShares(m, v.companyId, id, lines);
+      return {
+        company: s?.name ?? null,
+        lines: lines.map((l, i) => ({ id: 'id' in l ? l.id : undefined, description: l.description, total: (l.quantity * l.unitCents) / 100, company: (s?.company[i] ?? 0) / 100 })),
+      };
     });
   }
 
@@ -167,24 +197,24 @@ export class ChargesController {
 
     // نفس مصادر الفاتورة في billing/unbilled.ts
     const lines = await this.db.query(
-      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", x."paid"
+      `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", x."paid", x."id"
        FROM (
        SELECT c."category" AS "department", s."code", c."description" AS "name", c."createdAt" AS "date", c."qty", c."unitPrice",
-              (c."status" = 'paid') AS "paid"
+              (c."status" = 'paid') AS "paid", c."id" AS "id"
        FROM "patient_charges" c LEFT JOIN "price_list" s ON s."id" = c."serviceId"
        WHERE c."visitId" = $1 AND c."status" <> 'cancelled'
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt",
-              l."dispensedQty" - l."returnedQty", COALESCE(l."unitPrice", i."salePrice"), false
+              l."dispensedQty" - l."returnedQty", COALESCE(l."unitPrice", i."salePrice"), false, l."id"
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE o."visitId" = $1 AND l."dispensedQty" - l."returnedQty" > 0
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt",
-              s."qty", COALESCE(s."unitPrice", i."salePrice"), false
+              s."qty", COALESCE(s."unitPrice", i."salePrice"), false, s."id"
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
        WHERE s."visitId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
        UNION ALL
-       SELECT 'أدوية', NULL, d."name", p."createdAt", it."quantity", COALESCE(it."unitPrice", d."salePrice"), false
+       SELECT 'أدوية', NULL, d."name", p."createdAt", it."quantity", COALESCE(it."unitPrice", d."salePrice"), false, it."id"
        FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
        WHERE p."visitId" = $1 AND p."status" = 'dispensed'
        ) x LEFT JOIN "service_categories" cat ON cat."name" = x."department"
@@ -192,8 +222,8 @@ export class ChargesController {
       [id],
     );
 
-    const invoices: { number: string; paid: string }[] = await this.db.query(
-      `SELECT "number", "paid" FROM "invoices" WHERE "status" <> 'void' AND "id" IN (
+    const invoices: (PrintInvoice & { number: string; paid: string })[] = await this.db.query(
+      `SELECT "number", "paid", "total", "insurerShare", "companyByLine" FROM "invoices" WHERE "status" <> 'void' AND "id" IN (
          SELECT "invoiceId" FROM "patient_charges" WHERE "visitId" = $1
          UNION SELECT "invoiceId" FROM "custody_settlements" WHERE "visitId" = $1
          UNION SELECT "invoiceId" FROM "prescriptions" WHERE "visitId" = $1)`,
@@ -203,9 +233,16 @@ export class ChargesController {
       'SELECT "number" FROM "receipts" WHERE "id" IN (SELECT "receiptId" FROM "patient_charges" WHERE "visitId" = $1) ORDER BY "number"',
       [id],
     );
+    const live = await this.db.transaction(async (m) => {
+      const [v] = await m.query('SELECT "companyId" FROM "visits" WHERE "id" = $1', [id]);
+      const items = await patientItems(m, { visitId: id });
+      const open = [...items.charges, ...items.supplies, ...items.rx];
+      const s = await companyShares(m, v.companyId, id, open);
+      return s ? byLine(open, s.company) : {};
+    });
     return {
       ...head,
-      lines,
+      lines: printShares(lines, invoices, live),
       numbers: [...invoices, ...receipts].map((x) => x.number),
       invoicePaid: invoices.reduce((s, x) => s + Number(x.paid), 0),
     };
@@ -225,6 +262,10 @@ export class ChargesController {
   @Post()
   @Roles(...STAFF)
   add(@Body() d: AddChargeDto, @Req() req: U) {
+    if (d.copayType || d.copayValue !== undefined) {
+      if (req.user.role !== Role.Admin) throw new ForbiddenException('تغيير التحمّل للأدمن بس');
+      if (!d.copayType || d.copayValue === undefined || (d.copayType === 'pct' && d.copayValue > 100)) throw new BadRequestException('قيمة التحمّل مش صح');
+    }
     return this.db.transaction(async (m) => {
       const c = await this.ctx(m, d.kind, d.refId);
       const [svc] = await m.query('SELECT "id", "name", "category" FROM "price_list" WHERE "id" = $1', [d.serviceId]);
@@ -243,10 +284,14 @@ export class ChargesController {
       const radOrderId = isRad ? await this.radOrder(m, c.patientId, svc, released) : null;
 
       const [row] = await m.query(
-        `INSERT INTO "patient_charges" ("kind", "patientId", "visitId", "admissionId", "companyId", "serviceId", "category", "description", "qty", "unitPrice", "labOrderId", "radOrderId", "createdBy")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
-        [d.kind, c.patientId, c.visitId, c.admissionId, c.companyId, svc.id, svc.category, svc.name, d.qty, unitPrice, labOrderId, radOrderId, req.user.email],
+        `INSERT INTO "patient_charges" ("kind", "patientId", "visitId", "admissionId", "companyId", "serviceId", "category", "description", "qty", "unitPrice", "labOrderId", "radOrderId", "createdBy", "feePct")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+        [d.kind, c.patientId, c.visitId, c.admissionId, c.companyId, svc.id, svc.category, svc.name, d.qty, unitPrice, labOrderId, radOrderId, req.user.email, quote.feeLines[0]?.pct ?? 0],
       );
+      if (d.copayType) {
+        await m.query('UPDATE "patient_charges" SET "copayType" = $2, "copayValue" = $3, "copayBy" = $4 WHERE "id" = $1', [row.id, d.copayType, d.copayValue, req.user.email]);
+      }
+      await syncExtras(m, d.refId);
       return row;
     });
   }
@@ -257,6 +302,7 @@ export class ChargesController {
     return this.db.transaction(async (m) => {
       const [c] = await m.query('SELECT * FROM "patient_charges" WHERE "id" = $1 FOR UPDATE', [id]);
       if (!c) throw new NotFoundException('البند مش موجود');
+      if (c.parentId) throw new BadRequestException('السطر ده تابع لبند، بيتلغي مع البند الأصلي');
       if (c.status === 'cancelled') throw new BadRequestException('البند ملغي قبل كده');
       if (c.status === 'paid') throw new BadRequestException('البند اتدفع، محتاج مرتجع');
       if (c.invoiceId) throw new BadRequestException('البند نزل في فاتورة، مينفعش يتلغي');
@@ -271,6 +317,7 @@ export class ChargesController {
         await m.query(`UPDATE "radiology_orders" SET "status" = 'cancelled' WHERE "id" = $1`, [c.radOrderId]);
       }
       await m.query(`UPDATE "patient_charges" SET "status" = 'cancelled' WHERE "id" = $1`, [id]);
+      await syncExtras(m, c.visitId ?? c.admissionId);
       return { ok: true };
     });
   }
@@ -281,32 +328,50 @@ export class ChargesController {
   pay(@Body() d: PayChargesDto, @Req() req: U) {
     const ids = [...new Set(d.chargeIds)];
     return this.db.transaction(async (m) => {
-      const rows: { id: string; patientId: string; kind: string; companyId: string | null; status: string; qty: number; unitPrice: string; labOrderId: string | null; radOrderId: string | null }[] = await m.query(
-        'SELECT * FROM "patient_charges" WHERE "id" = ANY($1::uuid[]) FOR UPDATE',
-        [ids],
+      // البند وسطوره التابعة (خدمة طبية وخصم باكدج) بيتدفعوا مع بعض
+      const chosen: { id: string; parentId: string | null }[] = await m.query('SELECT "id", "parentId" FROM "patient_charges" WHERE "id" = ANY($1::uuid[])', [ids]);
+      if (chosen.length !== ids.length) throw new BadRequestException('بند مش موجود');
+      const mains = chosen.map((c) => c.parentId ?? c.id);
+      const rows: { packageChargeId: string | null; id: string; patientId: string; kind: string; companyId: string | null; status: string; qty: number; unitPrice: string; labOrderId: string | null; radOrderId: string | null }[] = await m.query(
+        `SELECT * FROM "patient_charges" WHERE ("id" = ANY($1::uuid[]) OR "parentId" = ANY($1::uuid[]))
+           AND ("status" <> 'cancelled' OR "id" = ANY($2::uuid[])) FOR UPDATE`,
+        [mains, ids],
       );
-      if (rows.length !== ids.length) throw new BadRequestException('بند مش موجود');
+      const all = rows.map((r) => r.id);
+      const packs = rows.map((r) => r.packageChargeId).filter((x): x is string => !!x && !all.includes(x));
+      if (packs.length) {
+        const [open] = await m.query(`SELECT 1 AS "x" FROM "patient_charges" WHERE "id" = ANY($1::uuid[]) AND "status" <> 'paid' LIMIT 1`, [packs]);
+        if (open) throw new BadRequestException('فيه خدمة ضمن باكدج لسه متدفعش، ادفعوا مع بعض');
+      }
       if (rows.some((r) => r.status !== 'unpaid')) throw new BadRequestException('فيه بند مدفوع أو ملغي');
-      const [billed] = await m.query('SELECT 1 AS "x" FROM "patient_charges" WHERE "id" = ANY($1::uuid[]) AND "invoiceId" IS NOT NULL LIMIT 1', [ids]);
+      const [billed] = await m.query('SELECT 1 AS "x" FROM "patient_charges" WHERE "id" = ANY($1::uuid[]) AND "invoiceId" IS NOT NULL LIMIT 1', [all]);
       if (billed) throw new BadRequestException('فيه بند نزل في فاتورة');
       const [credit] = await m.query(
         'SELECT 1 AS "x" FROM "patient_charges" c JOIN "companies" co ON co."id" = c."companyId" WHERE c."id" = ANY($1::uuid[]) AND NOT co."isCash" LIMIT 1',
-        [ids],
+        [all],
       );
       if (credit) throw new BadRequestException('بنود الشركات بتتحاسب بفاتورة، مش بإيصال');
       if (rows.some((r) => r.kind !== 'outpatient')) throw new BadRequestException('الداخلي بيتحاسب من تحت الحساب');
       if (new Set(rows.map((r) => r.patientId)).size > 1) throw new BadRequestException('الإيصال لمريض واحد');
 
       const cents = rows.reduce((s, r) => s + r.qty * Math.round(Number(r.unitPrice) * 100), 0);
+      // كله ضمن باكدج مدفوع: مفيش فلوس تتحصل، فمفيش إيصال
+      const settle = async (receiptId: string | null) => {
+        await m.query(`UPDATE "patient_charges" SET "status" = 'paid', "paidAt" = now(), "receiptId" = $2 WHERE "id" = ANY($1::uuid[])`, [all, receiptId]);
+        await m.query('UPDATE "lab_orders" SET "released" = true WHERE "id" = ANY($1::uuid[])', [rows.map((r) => r.labOrderId).filter(Boolean)]);
+        await m.query('UPDATE "radiology_orders" SET "released" = true WHERE "id" = ANY($1::uuid[])', [rows.map((r) => r.radOrderId).filter(Boolean)]);
+      };
+      if (cents === 0) {
+        await settle(null);
+        return { id: null, number: 'بدون إيصال (ضمن الباكدج)', amount: '0' };
+      }
       const [seq] = await m.query("SELECT nextval('receipt_seq') AS \"n\"");
       const number = `RC-${String(seq.n).padStart(8, '0')}`;
       const [rc] = await m.query(
         `INSERT INTO "receipts" ("number", "kind", "patientId", "amount", "createdBy") VALUES ($1, 'payment', $2, $3, $4) RETURNING "id", "number", "amount"`,
         [number, rows[0].patientId, cents / 100, req.user.email],
       );
-      await m.query(`UPDATE "patient_charges" SET "status" = 'paid', "paidAt" = now(), "receiptId" = $2 WHERE "id" = ANY($1::uuid[])`, [ids, rc.id]);
-      await m.query('UPDATE "lab_orders" SET "released" = true WHERE "id" = ANY($1::uuid[])', [rows.map((r) => r.labOrderId).filter(Boolean)]);
-      await m.query('UPDATE "radiology_orders" SET "released" = true WHERE "id" = ANY($1::uuid[])', [rows.map((r) => r.radOrderId).filter(Boolean)]);
+      await settle(rc.id);
       return rc;
     });
   }

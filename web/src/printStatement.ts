@@ -1,4 +1,4 @@
-interface Line { department: string; code: string | null; name: string; date: string; qty: number; unitPrice: string; paid: boolean }
+interface Line { department: string; code: string | null; name: string; date: string; qty: number; unitPrice: string; paid: boolean; companyCents?: number }
 export interface Statement {
   inpatient?: boolean; dischargedAt?: string | null;
   fullName: string; mrn: string; gender: string; age: number; type: string; admittedAt: string;
@@ -20,11 +20,12 @@ export function printStatement(win: Window, s: Statement, detailed: boolean) {
     const name = l.department;
     groups.set(name, [...(groups.get(name) ?? []), l]);
   }
-  // الكاش على المريض، والآجل على الشركة
-  const split = (total: number) => (s.isCash ? [total, 0] : [0, total]);
-  const amounts = (total: number) => [money(total), money(0), ...split(total).map(money)];
+  // نصيب الشركة جاي من السيرفر لكل سطر، والباقي على المريض
+  const company = (list: Line[]) => list.reduce((n, l) => n + (l.companyCents ?? (s.isCash ? 0 : cents(l))), 0);
+  const amounts = (list: Line[]) => [sum(list), 0, sum(list) - company(list), company(list)].map(money);
   const total = sum(s.lines);
-  const [patientPart, companyPart] = split(total);
+  const companyPart = company(s.lines);
+  const patientPart = total - companyPart;
   const paid = sum(s.lines.filter((l) => l.paid)) + Math.round(s.invoicePaid * 100);
   const last = s.lines.reduce((d, l) => (new Date(l.date) > new Date(d) ? l.date : d), s.admittedAt);
   const gender = /^m/i.test(s.gender) ? 'Male' : 'Female';
@@ -42,11 +43,11 @@ export function printStatement(win: Window, s: Statement, detailed: boolean) {
   const body = detailed
     ? `<thead><tr>${cells(['Code', 'Service Name', 'Service Date', 'QTY', 'Unit Price', 'Total', 'Dis.', 'PT. Part', 'Co.Part'], 'th')}</tr></thead><tbody>${[...groups]
         .map(([name, list]) =>
-          list.map((l) => `<tr>${cells([l.code, l.name, `${day(l.date)} ${time(l.date)}`, l.qty.toFixed(2), money(Math.round(Number(l.unitPrice) * 100)), ...amounts(cents(l))])}</tr>`).join('') +
-          `<tr class="dep"><td>Dep.Total</td><td colspan="2">${esc(name)}</td>${cells([list.reduce((n, l) => n + l.qty, 0).toFixed(2), '', ...amounts(sum(list))])}</tr>`)
+          list.map((l) => `<tr>${cells([l.code, l.name, `${day(l.date)} ${time(l.date)}`, l.qty.toFixed(2), money(Math.round(Number(l.unitPrice) * 100)), ...amounts([l])])}</tr>`).join('') +
+          `<tr class="dep"><td>Dep.Total</td><td colspan="2">${esc(name)}</td>${cells([list.reduce((n, l) => n + l.qty, 0).toFixed(2), '', ...amounts(list)])}</tr>`)
         .join('')}</tbody>`
     : `<thead><tr>${cells(['Dep Id', 'Department Name', 'Total', 'Discount', 'PT. Deductible', 'Company Amount'], 'th')}</tr></thead><tbody>${[...groups]
-        .map(([name, list], i) => `<tr>${cells([i + 1, name, ...amounts(sum(list))])}</tr>`)
+        .map(([name, list], i) => `<tr>${cells([i + 1, name, ...amounts(list)])}</tr>`)
         .join('')}</tbody>`;
 
   const title = `${s.inpatient ? 'Inpatient' : 'Outpatient'} Invoice ${detailed ? 'Details' : 'Summary'}`;

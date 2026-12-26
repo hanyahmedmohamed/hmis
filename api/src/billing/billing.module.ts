@@ -1,4 +1,5 @@
-﻿import { ClaimsController } from './claims.controller';
+﻿import { CopayController } from './copay.controller';
+import { ClaimsController } from './claims.controller';
 import { InsuranceController } from './insurance.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -13,7 +14,7 @@ import { Invoice, InvoiceItem, Payment } from './invoice.entity';
     TypeOrmModule.forFeature([Invoice, InvoiceItem, Payment, Appointment]),
     PatientsModule,
   ],
-  controllers: [BillingController, InsuranceController, ClaimsController],
+  controllers: [BillingController, InsuranceController, ClaimsController, CopayController],
   providers: [BillingService],
 })
 export class BillingModule {}

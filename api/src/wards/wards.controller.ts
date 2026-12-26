@@ -7,6 +7,7 @@ import { MoneyDto } from './dto/money.dto';
 import { AdmitDto } from './dto/admit.dto';
 import { TransferDto } from './dto/transfer.dto';
 import { WardsService } from './wards.service';
+import { SurgeryAdmissionDto } from './dto/surgery-admission.dto';
 
 @Controller()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -22,6 +23,24 @@ export class WardsController {
     @Query('listId', new ParseUUIDPipe({ optional: true })) listId?: string,
   ) {
     return this.service.quote(bedId, companyId ?? null, listId ?? null);
+  }
+
+  @Post('surgery-admissions')
+  @Roles(Role.Admin, Role.Receptionist)
+  admitForSurgery(@Body() dto: SurgeryAdmissionDto) {
+    return this.service.admitForSurgery(dto);
+  }
+
+  @Get('surgery-admissions/theatres')
+  @Roles(Role.Admin, Role.Receptionist)
+  theatres() {
+    return this.service.theatres();
+  }
+
+  @Get('admissions/:id/shares')
+  @Roles(Role.Admin, Role.Receptionist)
+  shares(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.shares(id);
   }
 
   @Post('admissions')

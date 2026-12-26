@@ -20,6 +20,7 @@ export default function Dashboard() {
         ['/appointments', 'المواعيد'],
         ['/doctors', 'الأطباء'],
         ['/wards', 'الأقسام والأسرّة'],
+        ['/surgery-admission', 'تسجيل عملية'],
         ['/clinics', 'العيادات وجداول الأطباء'],
       ],
     ],

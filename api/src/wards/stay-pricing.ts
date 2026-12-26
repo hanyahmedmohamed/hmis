@@ -19,9 +19,9 @@ export async function dayLines(db: DataSource, bedId: string, companyId: string 
   const extra: { serviceId: string; qty: number }[] = await db.query('SELECT "serviceId", "qty" FROM "accommodation_services" WHERE "typeId" = $1', [room.typeId]);
   const items = [{ serviceId: room.serviceId as string, qty: 1 }, ...extra];
   const ids = items.map((i) => i.serviceId);
-  const names = new Map<string, string>(
-    (await db.query('SELECT "id", "name" FROM "price_list" WHERE "id" = ANY($1::uuid[])', [ids])).map((r: { id: string; name: string }) => [r.id, r.name]),
-  );
+  const found: { id: string; name: string; category: string }[] = await db.query('SELECT "id", "name", "category" FROM "price_list" WHERE "id" = ANY($1::uuid[])', [ids]);
+  const names = new Map(found.map((r) => [r.id, r.name]));
+  const categories = new Map(found.map((r) => [r.id, r.category]));
 
   // لو فيه خدمة من غير سعر نقول اسمها بدل ما تنزل بصفر
   const [list] = companyId
@@ -37,8 +37,8 @@ export async function dayLines(db: DataSource, bedId: string, companyId: string 
 
   const quote = await new PricesController(db).quoteBasket(items, companyId ?? undefined, list.id);
   const lines: DayLine[] = [
-    ...quote.lines.map((l) => ({ name: names.get(l.serviceId)!, qty: l.qty, unitCents: toCents(l.unitPrice) })),
-    ...quote.feeLines.map((f) => ({ name: `خدمة طبية ${f.category}`, qty: 1, unitCents: toCents(f.amount) })),
+    ...quote.lines.map((l) => ({ name: names.get(l.serviceId)!, qty: l.qty, unitCents: toCents(l.unitPrice), category: categories.get(l.serviceId) })),
+    ...quote.feeLines.map((f) => ({ name: `خدمة طبية ${f.category}`, qty: 1, unitCents: toCents(f.amount), category: f.category, fee: true })),
   ];
   return { label: `${room.floor} / ${room.room} / سرير ${room.number}`, bedId, lines };
 }
@@ -46,7 +46,7 @@ export async function dayLines(db: DataSource, bedId: string, companyId: string 
 // سعر العملية من قايمة المريض مع حدودها
 export async function operationSnapshot(db: DataSource, serviceId: string, companyId: string | null, listId: string | null): Promise<OperationSnapshot> {
   const [op] = await db.query(
-    'SELECT o.*, s."name" FROM "operation_packages" o JOIN "price_list" s ON s."id" = o."serviceId" WHERE o."serviceId" = $1',
+    'SELECT o.*, s."name", s."category" FROM "operation_packages" o JOIN "price_list" s ON s."id" = o."serviceId" WHERE o."serviceId" = $1',
     [serviceId],
   );
   if (!op) throw new BadRequestException('العملية مش متظبطة');
@@ -63,5 +63,6 @@ export async function operationSnapshot(db: DataSource, serviceId: string, compa
   const quote = await new PricesController(db).quoteBasket([{ serviceId, qty: 1 }], companyId ?? undefined, list.id);
   const priceCents = [...quote.lines.map((l) => toCents(l.unitPrice)), ...quote.feeLines.map((f) => toCents(f.amount))].reduce((a, b) => a + b, 0);
   const services = await db.query('SELECT "serviceId", "qty" FROM "operation_services" WHERE "operationId" = $1', [serviceId]);
-  return { services, serviceId, name: op.name, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
+  const feeCents = quote.feeLines.reduce((a, f) => a + toCents(f.amount), 0);
+  return { services, serviceId, name: op.name, category: op.category, feeCents, priceCents, stayDays: op.stayDays, suppliesLimit: op.suppliesLimit, drugsLimit: op.drugsLimit };
 }

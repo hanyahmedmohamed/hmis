@@ -13,6 +13,7 @@ interface Effective { serviceId: string; price: number; source: 'own' | 'derived
 interface Named { id: string; name: string; price: string }
 interface Rule { category: string; basePct: string | null; feePct: string; feeServiceId: string | null }
 interface Cat { name: string; nameEn: string | null }
+interface PackItem { id: string; packageId: string; serviceId: string | null; description: string; qty: number }
 
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 
@@ -28,6 +29,8 @@ export default function Prices() {
   const [categories, setCategories] = useState<Cat[]>([]);
   const [drugs, setDrugs] = useState<Named[]>([]);
   const [items, setItems] = useState<Named[]>([]);
+  const [packItems, setPackItems] = useState<PackItem[]>([]);
+  const [packId, setPackId] = useState('');
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
   const [onlyPriced, setOnlyPriced] = useState(false);
@@ -37,7 +40,7 @@ export default function Prices() {
     try {
       const p = await api.get('/prices', { params: { listId: id || undefined } });
       const cur: string = p.data.current ?? '';
-      setLists(p.data.lists); setListId(cur); setDrugs(p.data.drugs); setItems(p.data.items);
+      setLists(p.data.lists); setListId(cur); setDrugs(p.data.drugs); setItems(p.data.items); setPackItems(p.data.pkgItems ?? []);
       const [s, c] = await Promise.all([api.get('/catalog'), api.get('/categories')]);
       setServices(s.data); setCategories(c.data);
       if (cur) {
@@ -235,6 +238,35 @@ export default function Prices() {
           </tbody>
         </table>
         {shown.length === 0 && <p>{t("مفيش خدمات (ضيفها من دليل الخدمات)")}</p>}
+      </section>
+
+      <section style={box}>
+        <h3 style={{ marginTop: 0 }}>{t("محتويات الباكدجات")}</h3>
+        <p style={{ marginTop: 0, color: '#64748b' }}>{t("الباكدج بيتحمل بسعره، والخدمات اللي جواه بتتخصم تلقائي لو اتحملت على نفس المريض في نفس الزيارة أو الدخول.")}</p>
+        <select value={packId} onChange={(e) => setPackId(e.target.value)}>
+          <option value="">{t("اختار الباكدج")}</option>
+          {services.filter((s) => s.category === 'باكدجات').map((s) => <option key={s.id} value={s.id}>{s.code} - {both(s.name, s.nameEn)}</option>)}
+        </select>
+        {packId && (
+          <>
+            <ul>
+              {packItems.filter((i) => i.packageId === packId).map((i) => (
+                <li key={i.id}>
+                  {i.description} × {i.qty} {!i.serviceId && <small style={{ color: '#b91c1c' }}>{t("(نص قديم، مش بيتخصم)")}</small>}{' '}
+                  <button onClick={() => act(() => api.delete(`/prices/packages/items/${i.id}`))}>{t("حذف")}</button>
+                </li>
+              ))}
+            </ul>
+            <form onSubmit={(e) => { const [form, f] = fd(e); act(async () => { await api.post(`/prices/packages/${packId}/items`, { serviceId: String(f.get('serviceId')), qty: Number(f.get('qty')) }); form.reset(); }); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <select name="serviceId" required>
+                <option value="">{t("خدمة داخل الباكدج...")}</option>
+                {services.filter((s) => !['باكدجات', 'أدوية', 'مستلزمات'].includes(s.category)).map((s) => <option key={s.id} value={s.id}>{s.code} - {both(s.name, s.nameEn)}</option>)}
+              </select>
+              <input name="qty" type="number" min={1} max={1000} defaultValue={1} required style={{ width: 80 }} />
+              <button>{t("إضافة")}</button>
+            </form>
+          </>
+        )}
       </section>
 
       <details style={box}>

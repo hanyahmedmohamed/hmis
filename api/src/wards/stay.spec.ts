@@ -42,3 +42,16 @@ describe('coverIncluded', () => {
     expect(coverIncluded(lines, ops)).toEqual([{ serviceId: 'a', quantity: 2 }, { serviceId: 'b', quantity: 1 }]);
   });
 });
+
+describe('coverIncluded مع الباكدج', () => {
+  it('الخدمة الطبية على اللي بيتدفع بس', () => {
+    const { coverIncluded } = require('./stay');
+    const lines = [
+      { id: 'p', serviceId: 'a', quantity: 4, unitCents: 10000 },
+      { parentId: 'p', quantity: 2, unitCents: -10000 },
+      { parentId: 'p', quantity: 1, unitCents: 2000 },
+    ];
+    const out = coverIncluded(lines, [{ services: [{ serviceId: 'a', qty: 1 }] }]);
+    expect(out.map((l: { quantity: number; unitCents: number }) => [l.quantity, l.unitCents])).toEqual([[3, 10000], [2, -10000], [1, 1000]]);
+  });
+});
