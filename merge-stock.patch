@@ -1,0 +1,333 @@
+diff --git a/api/src/inventory/supplier-accounts.controller.ts b/api/src/inventory/supplier-accounts.controller.ts
+index 21f5d22..8b39822 100644
+--- a/api/src/inventory/supplier-accounts.controller.ts
++++ b/api/src/inventory/supplier-accounts.controller.ts
+@@ -50,7 +50,14 @@ export class SupplierAccountsController {
+        WHERE p."supplierId" = $1 ORDER BY p."createdAt" DESC LIMIT 100`,
+       [id],
+     );
+-    return { invoices, payments };
++    const oldOrders = await this.db.query(
++      `SELECT o."id", to_char(o."createdAt", 'YYYY-MM-DD') AS "date", COALESCE(i."name", d."name") AS "item",
++         round(o."qty" * o."unitCost", 2) AS "total"
++       FROM "inv_orders" o LEFT JOIN "inv_items" i ON i."id" = o."itemId" LEFT JOIN "drugs" d ON d."id" = o."drugId"
++       WHERE o."supplierId" = $1 AND o."status" = 'received' ORDER BY o."createdAt" DESC`,
++      [id],
++    );
++    return { invoices, payments, oldOrders };
+   }
+ 
+   @Post('payments')
+diff --git a/web/src/pages/Dashboard.tsx b/web/src/pages/Dashboard.tsx
+index 267d4c3..bf8fa02 100644
+--- a/web/src/pages/Dashboard.tsx
++++ b/web/src/pages/Dashboard.tsx
+@@ -82,11 +82,9 @@ export default function Dashboard() {
+     [
+       'المخازن والمشتريات',
+       [
+-        ['/stock', 'المخازن والمشتريات (الجديد)'],
++        ['/stock', 'المخازن والمشتريات'],
+         ['/setup', 'البيانات الأساسية'],
+         ['/pricing-upload', 'تحميل تسعير الخدمات', can('prices.manage')],
+-        ['/inventory', 'المخازن (القديم)', can('inventory.manage')],
+-        ['/purchases', 'أوامر الشراء (القديم)', any('inventory.manage', 'purchase.approve')],
+       ],
+     ],
+     [
+diff --git a/web/src/pages/Inventory.tsx b/web/src/pages/Inventory.tsx
+index ad31b7c..cf87470 100644
+--- a/web/src/pages/Inventory.tsx
++++ b/web/src/pages/Inventory.tsx
+@@ -1,97 +1,27 @@
+ ﻿import { useEffect, useState } from 'react';
+-import type { FormEvent } from 'react';
+ import { Link } from 'react-router-dom';
+ import { api } from '../api';
+ 
+-interface Item { id: string; name: string; unit: string; qty: number; minQty: number }
+ interface Move { id: string; item: string; type: string; qty: number; unitCost: string | null; supplier: string | null; department: string | null; createdAt: string }
+-interface Data { items: Item[]; suppliers: { id: string; name: string }[]; moves: Move[] }
++interface Data { moves: Move[] }
+ 
+ export default function Inventory() {
+-  const [data, setData] = useState<Data>({ items: [], suppliers: [], moves: [] });
+-  const [type, setType] = useState('in');
++  const [data, setData] = useState<Data>({ moves: [] });
+   const [msg, setMsg] = useState('');
+ 
+-  const load = () => api.get('/inventory').then((r) => setData(r.data)).catch(() => setMsg('تعذّر التحميل'));
+-  useEffect(() => { load(); }, []);
+-
+-  async function send(e: FormEvent<HTMLFormElement>, url: string) {
+-    e.preventDefault();
+-    const form = e.currentTarget;
+-    const body: Record<string, string | number> = {};
+-    new FormData(form).forEach((v, k) => {
+-      if (v !== '') body[k] = ['qty', 'minQty', 'unitCost'].includes(k) ? Number(v) : String(v);
+-    });
+-    try {
+-      await api.post(url, body);
+-      form.reset();
+-      setMsg('تم الحفظ');
+-      load();
+-    } catch (err) {
+-      const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
+-      setMsg(Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ'));
+-    }
+-  }
++  useEffect(() => {
++    api.get('/inventory').then((r) => setData(r.data)).catch(() => setMsg('تعذّر التحميل'));
++  }, []);
+ 
+   return (
+     <div className="page" dir="rtl">
+       <header className="page-top">
+-        <h1>المخازن والمشتريات</h1>
+-        <Link to="/">الرئيسية</Link>
++        <h1>سجل حركات المخزن السابقة</h1>
++        <Link to="/stock">المخازن</Link>
+       </header>
+       <p>{msg}</p>
+ 
+-      <h3>صنف جديد</h3>
+-      <form onSubmit={(e) => send(e, '/inventory/items')}>
+-        <input name="name" placeholder="اسم الصنف" required />
+-        <input name="unit" placeholder="الوحدة (علبة، قطعة)" required />
+-        <input name="minQty" type="number" min={0} placeholder="حد الطلب" required />
+-        <button>إضافة</button>
+-      </form>
+-
+-      <h3>مورد جديد</h3>
+-      <form onSubmit={(e) => send(e, '/inventory/suppliers')}>
+-        <input name="name" placeholder="اسم المورد" required />
+-        <input name="phone" placeholder="التليفون" />
+-        <button>إضافة</button>
+-      </form>
+-
+-      <h3>حركة مخزن</h3>
+-      <form onSubmit={(e) => send(e, '/inventory/moves')}>
+-        <select name="type" value={type} onChange={(e) => setType(e.target.value)}>
+-          <option value="in">توريد (شراء)</option>
+-          <option value="out">صرف لقسم</option>
+-        </select>
+-        <select name="itemId" required>
+-          <option value="">الصنف</option>
+-          {data.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+-        </select>
+-        <input name="qty" type="number" min={1} placeholder="الكمية" required />
+-        {type === 'in' ? (
+-          <>
+-            <select name="supplierId" required>
+-              <option value="">المورد</option>
+-              {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+-            </select>
+-            <input name="unitCost" type="number" min={0} step="0.01" placeholder="سعر الوحدة" required />
+-          </>
+-        ) : <input name="department" placeholder="القسم" required />}
+-        <button>تسجيل</button>
+-      </form>
+-
+-      <h3>الأرصدة</h3>
+-      <table style={{ width: '100%', textAlign: 'right' }}>
+-        <thead><tr><th>الصنف</th><th>الرصيد</th><th>الوحدة</th><th>حد الطلب</th></tr></thead>
+-        <tbody>
+-          {data.items.map((i) => (
+-            <tr key={i.id} style={{ color: i.qty <= i.minQty ? '#dc2626' : undefined }}>
+-              <td>{i.name}</td><td>{i.qty}</td><td>{i.unit}</td><td>{i.minQty}</td>
+-            </tr>
+-          ))}
+-        </tbody>
+-      </table>
+-
+-      <h3>آخر الحركات</h3>
++      <h3>آخر 100 حركة (للعرض فقط)</h3>
+       <table style={{ width: '100%', textAlign: 'right' }}>
+         <thead><tr><th>التاريخ</th><th>النوع</th><th>الصنف</th><th>الكمية</th><th>المورد / القسم</th><th>سعر الوحدة</th></tr></thead>
+         <tbody>
+diff --git a/web/src/pages/Permissions.tsx b/web/src/pages/Permissions.tsx
+index 212a0d1..725e99a 100644
+--- a/web/src/pages/Permissions.tsx
++++ b/web/src/pages/Permissions.tsx
+@@ -53,7 +53,7 @@ const labels: Record<string, string> = {
+   'screen.doctors': 'شاشة: الأطباء',
+   'screen.employees': 'شاشة: الموظفين والورديات',
+   'screen.insurance': 'شاشة: التأمين',
+-  'screen.inventory': 'شاشة: المخازن (القديم)',
++  'screen.inventory': 'شاشة: سجل حركات المخزن السابقة',
+   'screen.invoices': 'شاشة: الفواتير',
+   'screen.issues': 'شاشة: طلب صرف (مخزن / إدارة)',
+   'screen.issues-dispense': 'شاشة: صرف أذونات المخازن',
+@@ -68,7 +68,7 @@ const labels: Record<string, string> = {
+   'screen.pricing-tiers': 'شاشة: شرائح تسعير المستلزمات',
+   'screen.purchase-orders': 'شاشة: أوامر التوريد والاستلام واعتماد الحسابات',
+   'screen.purchase-requests': 'شاشة: طلبات الشراء والاعتماد',
+-  'screen.purchases': 'شاشة: أوامر الشراء (القديم)',
++  'screen.purchases': 'شاشة: أوامر الشراء السابقة',
+   'screen.radiology': 'شاشة: الأشعة',
+   'screen.returns': 'شاشة: الارتجاع',
+   'screen.stock-reports': 'شاشة: تقارير المخازن',
+diff --git a/web/src/pages/Purchases.tsx b/web/src/pages/Purchases.tsx
+index 0590076..f9778d9 100644
+--- a/web/src/pages/Purchases.tsx
++++ b/web/src/pages/Purchases.tsx
+@@ -1,18 +1,15 @@
+ ﻿import { useEffect, useState } from 'react';
+-import type { FormEvent } from 'react';
+ import { Link } from 'react-router-dom';
+ import { api } from '../api';
+ import { useAuth } from '../AuthContext';
+ 
+ interface Order { id: string; item: string; supplier: string; qty: number; unitCost: string; status: string; drugId: string | null }
+-interface Named { id: string; name: string }
+-interface Data { items: Named[]; drugs: Named[]; suppliers: { id: string; name: string; balance: string }[]; orders: Order[] }
++interface Data { orders: Order[] }
+ const names: Record<string, string> = { pending: 'في انتظار الاعتماد', approved: 'معتمد', received: 'تم الاستلام' };
+ 
+ export default function Purchases() {
+   const { can } = useAuth();
+-  const [data, setData] = useState<Data>({ items: [], drugs: [], suppliers: [], orders: [] });
+-  const [kind, setKind] = useState('drug');
++  const [data, setData] = useState<Data>({ orders: [] });
+   const [msg, setMsg] = useState('');
+   const load = () => api.get('/purchases').then((r) => setData(r.data)).catch(() => setMsg('تعذّر التحميل'));
+   useEffect(() => { load(); }, []);
+@@ -29,19 +26,6 @@ export default function Purchases() {
+     }
+   }
+ 
+-  function create(e: FormEvent<HTMLFormElement>) {
+-    e.preventDefault();
+-    const form = e.currentTarget;
+-    const f = new FormData(form);
+-    act(async () => {
+-      await api.post('/purchases', {
+-        supplierId: f.get('supplierId'), kind, targetId: f.get('targetId'),
+-        qty: Number(f.get('qty')), unitCost: Number(f.get('unitCost')),
+-      });
+-      form.reset();
+-    });
+-  }
+-
+   function receive(o: Order) {
+     const body: Record<string, string | number> = {};
+     if (o.drugId) {
+@@ -58,33 +42,14 @@ export default function Purchases() {
+     act(() => api.patch(`/purchases/${o.id}/receive`, body));
+   }
+ 
+-  function pay(supplierId: string) {
+-    const amount = Number(prompt('المبلغ المدفوع'));
+-    if (amount > 0) act(() => api.post('/purchases/payments', { supplierId, amount }));
+-  }
+-
+-  const targets = kind === 'drug' ? data.drugs : data.items;
+-
+   return (
+     <div className="page" dir="rtl">
+       <header className="page-top">
+-        <h1>أوامر الشراء</h1>
+-        <Link to="/">الرئيسية</Link>
++        <h1>أوامر الشراء السابقة</h1>
++        <Link to="/stock">المخازن</Link>
+       </header>
+       <p>{msg}</p>
+-      {can('inventory.manage') && (
+-        <form onSubmit={create}>
+-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+-            <option value="drug">دواء</option>
+-            <option value="item">مستلزم</option>
+-          </select>
+-          <select name="targetId" required key={kind}><option value="">الصنف</option>{targets.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
+-          <select name="supplierId" required><option value="">المورد</option>{data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+-          <input name="qty" type="number" min={1} placeholder="الكمية" required />
+-          <input name="unitCost" type="number" min={0} step="0.01" placeholder="سعر الشراء للوحدة" required />
+-          <button>أمر شراء</button>
+-        </form>
+-      )}
++      <p>الأوامر الجديدة من «طلبات الشراء والاعتماد»، والدفعات من «حسابات الموردين».</p>
+       <table style={{ width: '100%', textAlign: 'right' }}>
+         <thead><tr><th>المورد</th><th>الصنف</th><th>النوع</th><th>الكمية</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead>
+         <tbody>
+@@ -100,12 +65,6 @@ export default function Purchases() {
+           ))}
+         </tbody>
+       </table>
+-      <h3>حسابات الموردين</h3>
+-      {data.suppliers.map((s) => (
+-        <p key={s.id}>{s.name}: مستحق {Number(s.balance).toFixed(2)}{' '}
+-          {can('purchase.approve') && Number(s.balance) > 0 && <button onClick={() => pay(s.id)}>سداد</button>}
+-        </p>
+-      ))}
+     </div>
+   );
+ }
+diff --git a/web/src/pages/StockMenu.tsx b/web/src/pages/StockMenu.tsx
+index 271df3c..09d1b5f 100644
+--- a/web/src/pages/StockMenu.tsx
++++ b/web/src/pages/StockMenu.tsx
+@@ -16,6 +16,7 @@ export default function StockMenu() {
+         ['/items', 'الأصناف والتصنيفات وإضافة رصيد', admin || can('inventory.manage')],
+         ['/adjustments', 'التسويات والجرد'],
+         ['/stock-reports', 'تقارير المخازن'],
++        ['/inventory', 'سجل حركات المخزن السابقة', admin || can('inventory.manage')],
+       ],
+     ],
+     [
+@@ -40,6 +41,7 @@ export default function StockMenu() {
+         ['/goods-voucher', 'إذن إضافة خارجي'],
+         ['/suppliers', 'الموردين', admin || can('inventory.manage')],
+         ['/returns', 'الارتجاع'],
++        ['/purchases', 'أوامر الشراء السابقة (اعتماد واستلام المفتوح)', admin || can('inventory.manage') || can('purchase.approve')],
+         ['/consignments', 'استلام ومرتجعات الأمانات'],
+         ['/suggested-purchases', 'طلبات شراء مقترحة'],
+         ['/pricing-tiers', 'شرائح تسعير المستلزمات', admin || can('accounts.manage') || can('inventory.manage')],
+diff --git a/web/src/pages/SupplierAccounts.tsx b/web/src/pages/SupplierAccounts.tsx
+index 80bc211..a113d14 100644
+--- a/web/src/pages/SupplierAccounts.tsx
++++ b/web/src/pages/SupplierAccounts.tsx
+@@ -6,6 +6,8 @@ interface Sup { id: string; name: string; invoiced: string; paid: string; balanc
+ interface Inv { id: string; invoiceNo: string; invoiceDate: string; total: string; paid: string }
+ interface Pay { id: string; amount: string; byUser: string; note: string | null; createdAt: string; invoiceNo: string | null }
+ 
++interface Old { id: string; date: string; item: string; total: string }
++
+ const errMsg = (err: unknown) => {
+   const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
+   return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
+@@ -16,6 +18,7 @@ export default function SupplierAccounts() {
+   const [sel, setSel] = useState<Sup | null>(null);
+   const [invs, setInvs] = useState<Inv[]>([]);
+   const [pays, setPays] = useState<Pay[]>([]);
++  const [olds, setOlds] = useState<Old[]>([]);
+   const [receiptId, setReceiptId] = useState('');
+   const [amount, setAmount] = useState('');
+   const [note, setNote] = useState('');
+@@ -23,7 +26,7 @@ export default function SupplierAccounts() {
+ 
+   const loadSups = () => api.get('/supplier-accounts').then((r) => setSups(r.data)).catch((e) => setMsg(errMsg(e)));
+   const loadStatement = (id: string) =>
+-    api.get(`/supplier-accounts/${id}/statement`).then((r) => { setInvs(r.data.invoices); setPays(r.data.payments); }).catch((e) => setMsg(errMsg(e)));
++    api.get(`/supplier-accounts/${id}/statement`).then((r) => { setInvs(r.data.invoices); setPays(r.data.payments); setOlds(r.data.oldOrders); }).catch((e) => setMsg(errMsg(e)));
+   useEffect(() => { loadSups(); }, []);
+ 
+   function open(s: Sup) { setSel(s); setReceiptId(''); setAmount(''); setNote(''); loadStatement(s.id); }
+@@ -76,6 +79,18 @@ export default function SupplierAccounts() {
+             </tbody>
+           </table>
+ 
++          {olds.length > 0 && (
++            <>
++              <h4>أوامر الشراء السابقة المستلمة (السداد دفعة عامة)</h4>
++              <table style={{ width: '100%', textAlign: 'right' }}>
++                <thead><tr><th>التاريخ</th><th>الصنف</th><th>الإجمالي</th></tr></thead>
++                <tbody>
++                  {olds.map((o) => <tr key={o.id}><td>{o.date}</td><td>{o.item}</td><td>{o.total}</td></tr>)}
++                </tbody>
++              </table>
++            </>
++          )}
++
+           <h4>دفعة جديدة</h4>
+           <select value={receiptId} onChange={(e) => setReceiptId(e.target.value)}>
+             <option value="">دفعة عامة على الحساب</option>

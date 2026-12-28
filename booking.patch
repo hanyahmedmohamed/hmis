@@ -1,0 +1,626 @@
+diff --git a/api/src/appointments/appointment.entity.ts b/api/src/appointments/appointment.entity.ts
+index b9edaeb..93c106b 100644
+--- a/api/src/appointments/appointment.entity.ts
++++ b/api/src/appointments/appointment.entity.ts
+@@ -43,6 +43,10 @@ export class Appointment {
+   @Column({ type: 'varchar', nullable: true })
+   notes: string | null;
+ 
++  // بيانات الحجز: العيادة، نوع الزيارة، التأمين والرسوم
++  @Column({ type: 'jsonb', nullable: true })
++  booking: Record<string, unknown> | null;
++
+   @CreateDateColumn()
+   createdAt: Date;
+ }
+\ No newline at end of file
+diff --git a/api/src/appointments/appointments.module.ts b/api/src/appointments/appointments.module.ts
+index 39ed114..b4ff4fe 100644
+--- a/api/src/appointments/appointments.module.ts
++++ b/api/src/appointments/appointments.module.ts
+@@ -5,10 +5,11 @@ import { PatientsModule } from '../patients/patients.module';
+ import { Appointment } from './appointment.entity';
+ import { AppointmentsController } from './appointments.controller';
+ import { AppointmentsService } from './appointments.service';
++import { BookingController } from './booking.controller';
+ 
+ @Module({
+   imports: [TypeOrmModule.forFeature([Appointment]), DoctorsModule, PatientsModule],
+-  controllers: [AppointmentsController],
++  controllers: [AppointmentsController, BookingController],
+   providers: [AppointmentsService],
+ })
+ export class AppointmentsModule {}
+\ No newline at end of file
+diff --git a/api/src/appointments/appointments.service.ts b/api/src/appointments/appointments.service.ts
+index b9c3957..470b416 100644
+--- a/api/src/appointments/appointments.service.ts
++++ b/api/src/appointments/appointments.service.ts
+@@ -45,7 +45,7 @@ export class AppointmentsService {
+     private dataSource: DataSource,
+   ) {}
+ 
+-  async create(dto: CreateAppointmentDto) {
++  async create(dto: CreateAppointmentDto, booking: Record<string, unknown> | null = null) {
+     const patient = await this.patientsService.findOne(dto.patientId);
+     if (!patient) throw new NotFoundException('المريض غير موجود');
+ 
+@@ -110,6 +110,7 @@ export class AppointmentsService {
+         startsAt,
+         endsAt,
+         notes: dto.notes ?? null,
++        booking,
+       });
+       return manager.save(appointment);
+     });
+diff --git a/api/src/appointments/booking.controller.ts b/api/src/appointments/booking.controller.ts
+new file mode 100644
+index 0000000..351e488
+--- /dev/null
++++ b/api/src/appointments/booking.controller.ts
+@@ -0,0 +1,130 @@
++import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
++import { AuthGuard } from '@nestjs/passport';
++import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
++import { DataSource } from 'typeorm';
++import { Roles } from '../auth/roles.decorator';
++import { RolesGuard } from '../auth/roles.guard';
++import { Role } from '../users/role.enum';
++import { AppointmentsService } from './appointments.service';
++
++const TYPES = ['كشف', 'جلسة', 'زيارات متابعة', 'تقييم (اول زيارة)', 'كشف منزلي'];
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
++const HHMM = /^\d{2}:\d{2}$/;
++
++export class BookingDto {
++  @IsUUID('all', { message: 'المريض مطلوب' }) patientId: string;
++  @IsUUID('all', { message: 'العيادة مطلوبة' }) clinicId: string;
++  @Matches(DATE, { message: 'تاريخ الزيارة مطلوب' }) date: string;
++  @IsString() @Matches(/^\d{2}:\d{2}-\d{2}:\d{2}$/, { message: 'الدوام مطلوب' }) shift: string;
++  @IsUUID('all', { message: 'الطبيب مطلوب' }) doctorId: string;
++  @IsIn(TYPES, { message: 'نوع الزيارة مطلوب' }) visitType: string;
++  @IsOptional() @IsUUID() insurerId?: string;
++  @IsUUID('all', { message: 'التعاقد مطلوب' }) companyId: string;
++  @IsOptional() @IsString() @MaxLength(200) referrer?: string;
++  @IsOptional() @IsString() @MaxLength(200) employer?: string;
++  @IsOptional() @IsString() @MaxLength(100) cardNo?: string;
++  @IsOptional() @Matches(DATE) cardExpiry?: string;
++  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) fee: number;
++  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) patientPct: number;
++  @IsOptional() @IsString() @MaxLength(1000) notes?: string;
++  @IsOptional() @Matches(HHMM) time?: string;
++  @IsOptional() @IsBoolean() present?: boolean;
++}
++type U = { user: { email: string } };
++
++const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
++const data = (d: BookingDto) => ({ ...d, patientFee: Math.round(d.fee * d.patientPct) / 100 });
++
++@Controller('booking')
++@UseGuards(AuthGuard('jwt'), RolesGuard)
++export class BookingController {
++  constructor(private db: DataSource, private appointments: AppointmentsService) {}
++
++  @Get('options')
++  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
++  async options() {
++    const [patients, clinics, schedules, insurers, companies] = await Promise.all([
++      this.db.query('SELECT "id", "mrn" || \' - \' || "fullName" AS "name" FROM "patients" ORDER BY "fullName"'),
++      this.db.query('SELECT "id", "name" FROM "clinics" WHERE "isActive" ORDER BY "name"'),
++      this.db.query(`SELECT s."clinicId", s."doctorId", s."dayOfWeek", to_char(s."startTime", 'HH24:MI') AS "start", to_char(s."endTime", 'HH24:MI') AS "end",
++          u."fullName" AS "doctor", d."slotMinutes"
++        FROM "doctor_schedules" s JOIN "doctors" d ON d."id" = s."doctorId" JOIN "users" u ON u."id" = d."userId"
++        WHERE s."clinicId" IS NOT NULL ORDER BY s."startTime"`),
++      this.db.query('SELECT "id", "name" FROM "insurers" ORDER BY "name"'),
++      this.db.query('SELECT "id", "name" FROM "companies" ORDER BY "isCash" DESC, "name"'),
++    ]);
++    return { patients, clinics, schedules, insurers, companies, types: TYPES };
++  }
++
++  // المواعيد المحجوزة للدكتور في يوم معين (بتوقيت القاهرة)
++  @Get('taken')
++  @Roles(Role.Admin, Role.Receptionist)
++  async taken(@Query('doctorId', ParseUUIDPipe) doctorId: string, @Query('date') date: string) {
++    if (!DATE.test(date)) throw new BadRequestException('التاريخ غلط');
++    const rows: { time: string }[] = await this.db.query(
++      `SELECT to_char("startsAt" AT TIME ZONE 'Africa/Cairo', 'HH24:MI') AS "time" FROM "appointments"
++       WHERE "doctorId" = $1 AND "status" = 'booked' AND ("startsAt" AT TIME ZONE 'Africa/Cairo')::date = $2::date`,
++      [doctorId, date]);
++    return rows.map((r) => r.time);
++  }
++
++  // حجوزات الكول سنتر النهارده، وزيارات العيادة اللي المريض لسه موصلش
++  @Get('arrivals')
++  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
++  arrivals() {
++    return this.db.query(
++      `SELECT a."id", 'appointment' AS "source", p."fullName" AS "patient", p."mrn", u."fullName" AS "doctor", c."name" AS "clinic",
++          to_char(a."startsAt" AT TIME ZONE 'Africa/Cairo', 'HH24:MI') AS "time", a."booking"->>'visitType' AS "visitType"
++        FROM "appointments" a JOIN "patients" p ON p."id" = a."patientId" JOIN "doctors" d ON d."id" = a."doctorId" JOIN "users" u ON u."id" = d."userId"
++        LEFT JOIN "clinics" c ON c."id"::text = a."booking"->>'clinicId'
++        WHERE a."status" = 'booked' AND (a."startsAt" AT TIME ZONE 'Africa/Cairo')::date = $1::text::date
++      UNION ALL
++      SELECT v."id", 'visit', p."fullName", p."mrn", u."fullName", c."name", NULL, v."booking"->>'visitType'
++        FROM "visits" v JOIN "patients" p ON p."id" = v."patientId" LEFT JOIN "clinics" c ON c."id" = v."clinicId"
++        LEFT JOIN "doctors" d ON d."id" = v."assignedDoctorId" LEFT JOIN "users" u ON u."id" = d."userId"
++        WHERE v."status" = 'waiting' AND v."booking"->>'present' = 'false' AND v."booking"->>'date' = $1::text
++      ORDER BY "time" NULLS LAST`,
++      [today()]);
++  }
++
++  private async check(d: BookingDto) {
++    const [slot] = await this.db.query(
++      `SELECT 1 AS "x" FROM "doctor_schedules" WHERE "clinicId" = $1 AND "doctorId" = $2 AND "dayOfWeek" = EXTRACT(DOW FROM $3::date)::int
++         AND to_char("startTime", 'HH24:MI') || '-' || to_char("endTime", 'HH24:MI') = $4`,
++      [d.clinicId, d.doctorId, d.date, d.shift]);
++    if (!slot) throw new BadRequestException('الدكتور مش في جدول العيادة دي في الدوام ده');
++    if (d.cardExpiry && d.cardExpiry < d.date) throw new BadRequestException('بطاقة التأمين منتهية في تاريخ الزيارة');
++  }
++
++  @Post('appointment')
++  @Roles(Role.Admin, Role.Receptionist)
++  async appointment(@Body() d: BookingDto) {
++    if (!d.time) throw new BadRequestException('الوقت مطلوب');
++    await this.check(d);
++    const [from, to] = d.shift.split('-');
++    if (d.time < from || d.time >= to) throw new BadRequestException('الوقت بره الدوام');
++    const [{ at }] = await this.db.query(`SELECT ($1::date + $2::time) AT TIME ZONE 'Africa/Cairo' AS "at"`, [d.date, d.time]);
++    await this.appointments.create({ patientId: d.patientId, doctorId: d.doctorId, startsAt: new Date(at).toISOString(), notes: d.notes }, data(d));
++    return { ok: true };
++  }
++
++  @Post('visit')
++  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
++  async visit(@Body() d: BookingDto, @Req() req: U) {
++    if (d.date !== today()) throw new BadRequestException('زيارة العيادة بتاريخ النهارده بس، ولو الميعاد بعدين استخدم الحجز');
++    if (d.present === undefined) throw new BadRequestException('حدد المريض موجود بالعيادة ولا لأ');
++    await this.check(d);
++    await this.db.query(
++      `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "companyId", "assignedDoctorId", "booking")
++       VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb)`,
++      [d.patientId, d.notes?.trim() || d.visitType, req.user.email, d.clinicId, d.companyId, d.doctorId, JSON.stringify(data(d))]);
++    return { ok: true };
++  }
++
++  @Post('visit/:id/present')
++  @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
++  async present(@Param('id', ParseUUIDPipe) id: string) {
++    await this.db.query(`UPDATE "visits" SET "booking" = jsonb_set("booking", '{present}', 'true') WHERE "id" = $1 AND "booking" IS NOT NULL`, [id]);
++    return { ok: true };
++  }
++}
+diff --git a/api/src/auth/screens.ts b/api/src/auth/screens.ts
+index 70abab7..a46bd7a 100644
+--- a/api/src/auth/screens.ts
++++ b/api/src/auth/screens.ts
+@@ -262,6 +262,12 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
+   ['POST', '/admissions/:x/deposits', ['screen.wards', 'screen.cashier-in']],
+   ['POST', '/admissions/:x/refunds', ['screen.wards', 'screen.cashier-in']],
+   ['POST', '/admissions/:x/transfer', ['screen.wards']],
++  ['GET', '/booking/options', ['screen.appointments', 'screen.visits']],
++  ['GET', '/booking/taken', ['screen.appointments']],
++  ['GET', '/booking/arrivals', ['screen.visits']],
++  ['POST', '/booking/appointment', ['screen.appointments']],
++  ['POST', '/booking/visit', ['screen.visits']],
++  ['POST', '/booking/visit/:x/present', ['screen.visits']],
+   ['GET', '/appointments', ['screen.appointments']],
+   ['POST', '/appointments', ['screen.appointments']],
+   ['PATCH', '/appointments/:x/cancel', ['screen.appointments']],
+diff --git a/api/src/migrations/1803081600000-AddBooking.ts b/api/src/migrations/1803081600000-AddBooking.ts
+new file mode 100644
+index 0000000..8b951c9
+--- /dev/null
++++ b/api/src/migrations/1803081600000-AddBooking.ts
+@@ -0,0 +1,12 @@
++import { MigrationInterface, QueryRunner } from 'typeorm';
++
++export class AddBooking1803081600000 implements MigrationInterface {
++  async up(q: QueryRunner): Promise<void> {
++    await q.query('ALTER TABLE "appointments" ADD COLUMN IF NOT EXISTS "booking" jsonb');
++    await q.query('ALTER TABLE "visits" ADD COLUMN IF NOT EXISTS "booking" jsonb');
++  }
++  async down(q: QueryRunner): Promise<void> {
++    await q.query('ALTER TABLE "visits" DROP COLUMN "booking"');
++    await q.query('ALTER TABLE "appointments" DROP COLUMN "booking"');
++  }
++}
+diff --git a/api/src/visits/visits.module.ts b/api/src/visits/visits.module.ts
+index bdeae80..f50f774 100644
+--- a/api/src/visits/visits.module.ts
++++ b/api/src/visits/visits.module.ts
+@@ -78,7 +78,7 @@ export class VisitsController {
+   async fromAppointment(@Param('id', ParseUUIDPipe) id: string, @Body() d: CheckInDto, @Req() req: U) {
+     return this.db.transaction(async (m) => {
+       const [appt] = await m.query(
+-        'SELECT "id", "patientId", "doctorId", "startsAt", "status", "notes" FROM "appointments" WHERE "id" = $1 FOR UPDATE',
++        'SELECT "id", "patientId", "doctorId", "startsAt", "status", "notes", "booking" FROM "appointments" WHERE "id" = $1 FOR UPDATE',
+         [id],
+       );
+       if (!appt) throw new BadRequestException('الموعد غير موجود');
+@@ -97,8 +97,9 @@ export class VisitsController {
+ 
+       const complaint = d.complaint?.trim() || appt.notes || 'كشف بموعد مسبق';
+       const [visit] = await m.query(
+-        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1)) RETURNING "id"`,
+-        [appt.patientId, complaint, req.user.email, slot?.clinicId ?? null, id],
++        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "assignedDoctorId", "booking", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::uuid, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1))) RETURNING "id"`,
++        [appt.patientId, complaint, req.user.email, appt.booking?.clinicId ?? slot?.clinicId ?? null, id, appt.doctorId,
++          appt.booking ? JSON.stringify({ ...appt.booking, present: true }) : null, appt.booking?.companyId ?? null],
+       );
+       await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);
+       return { ok: true, visitId: visit.id };
+diff --git a/web/src/pages/Appointments.tsx b/web/src/pages/Appointments.tsx
+index 0992848..08ada63 100644
+--- a/web/src/pages/Appointments.tsx
++++ b/web/src/pages/Appointments.tsx
+@@ -1,8 +1,8 @@
+ import { useEffect, useState } from 'react';
+-import type { FormEvent } from 'react';
+ import { Link } from 'react-router-dom';
+ import { api } from '../api';
+ import { useAuth } from '../AuthContext';
++import BookingForm from './BookingForm';
+ 
+ interface Patient {
+   id: string;
+@@ -26,33 +26,19 @@ interface Appointment {
+ }
+ 
+ const statusNames = { booked: 'محجوز', completed: 'تم', cancelled: 'ملغي' };
+-const input = { padding: 8, width: '100%', boxSizing: 'border-box' as const };
+ 
+ export default function Appointments() {
+   const { user } = useAuth();
+   const canBook = user?.role === 'admin' || user?.role === 'receptionist';
+ 
+   const [appointments, setAppointments] = useState<Appointment[]>([]);
+-  const [patients, setPatients] = useState<Patient[]>([]);
+-  const [doctors, setDoctors] = useState<Doctor[]>([]);
+   const [error, setError] = useState('');
+   const [msg, setMsg] = useState('');
+ 
+-  const [patientId, setPatientId] = useState('');
+-  const [doctorId, setDoctorId] = useState('');
+-  const [date, setDate] = useState('');
+-  const [time, setTime] = useState('10:00');
+-
+   async function load() {
+     try {
+-      const [a, p, d] = await Promise.all([
+-        api.get('/appointments'),
+-        api.get('/patients'),
+-        api.get('/doctors'),
+-      ]);
++      const a = await api.get('/appointments');
+       setAppointments(a.data);
+-      setPatients(p.data);
+-      setDoctors(d.data);
+     } catch {
+       setError('تعذّر تحميل البيانات');
+     }
+@@ -62,23 +48,6 @@ export default function Appointments() {
+     load();
+   }, []);
+ 
+-  async function handleBook(e: FormEvent) {
+-    e.preventDefault();
+-    setError('');
+-    setMsg('');
+-    try {
+-      // الوقت اللي المستخدم كتبه بيتحسب بتوقيت جهازه، والباك بيحوّله لتوقيت القاهرة
+-      const startsAt = new Date(`${date}T${time}:00`).toISOString();
+-      await api.post('/appointments', { patientId, doctorId, startsAt });
+-      setMsg('تم حجز الموعد');
+-      load();
+-    } catch (err: unknown) {
+-      const m = (err as { response?: { data?: { message?: string | string[] } } })
+-        .response?.data?.message;
+-      setError(Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ'));
+-    }
+-  }
+-
+   async function handleCancel(id: string) {
+     if (!confirm('تأكيد إلغاء الموعد؟')) return;
+     try {
+@@ -113,32 +82,9 @@ export default function Appointments() {
+         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>
+       </header>
+ 
+-      <main style={{ padding: 24, display: 'grid', gap: 24, gridTemplateColumns: canBook ? '1fr 2fr' : '1fr' }}>
++      <main style={{ padding: 24, display: 'grid', gap: 24, gridTemplateColumns: '1fr' }}>
+         {canBook && (
+-          <form onSubmit={handleBook} style={{ background: 'white', padding: 20, borderRadius: 12, alignSelf: 'start' }}>
+-            <h3 style={{ marginTop: 0 }}>حجز موعد</h3>
+-            <label>المريض</label>
+-            <select style={input} value={patientId} onChange={(e) => setPatientId(e.target.value)} required>
+-              <option value="">اختر مريض</option>
+-              {patients.map((p) => (
+-                <option key={p.id} value={p.id}>{p.mrn} - {p.fullName}</option>
+-              ))}
+-            </select>
+-            <label>الدكتور</label>
+-            <select style={input} value={doctorId} onChange={(e) => setDoctorId(e.target.value)} required>
+-              <option value="">اختر دكتور</option>
+-              {doctors.map((d) => (
+-                <option key={d.id} value={d.id}>{d.user?.fullName} - {d.specialization}</option>
+-              ))}
+-            </select>
+-            <label>التاريخ</label>
+-            <input style={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+-            <label>الوقت</label>
+-            <input style={input} type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} required />
+-            <button type="submit" style={{ marginTop: 12, width: '100%', padding: 10, background: '#2563eb', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+-              حجز
+-            </button>
+-          </form>
++          <BookingForm mode="call" onSaved={load} />
+         )}
+ 
+         <section style={{ background: 'white', padding: 20, borderRadius: 12 }}>
+diff --git a/web/src/pages/Arrivals.tsx b/web/src/pages/Arrivals.tsx
+new file mode 100644
+index 0000000..d875053
+--- /dev/null
++++ b/web/src/pages/Arrivals.tsx
+@@ -0,0 +1,45 @@
++import { useEffect, useState } from 'react';
++import { api } from '../api';
++import { useAuth } from '../AuthContext';
++import { errMsg } from './BookingForm';
++
++interface Row { id: string; source: 'appointment' | 'visit'; patient: string; mrn: string; doctor: string | null; clinic: string | null; time: string | null; visitType: string | null }
++
++export default function Arrivals({ version, onCheckIn }: { version: number; onCheckIn: () => void }) {
++  const { user } = useAuth();
++  const [rows, setRows] = useState<Row[]>([]);
++  const [msg, setMsg] = useState('');
++  const load = () => api.get('/booking/arrivals').then((r) => setRows(r.data)).catch((e) => setMsg(errMsg(e)));
++  useEffect(() => { load(); }, [version]);
++
++  async function checkIn(r: Row) {
++    setMsg('');
++    try {
++      await api.post(r.source === 'appointment' ? `/visits/from-appointment/${r.id}` : `/booking/visit/${r.id}/present`, {});
++      setMsg(`تم تسجيل وصول ${r.patient}`);
++      await load();
++      onCheckIn();
++    } catch (err) { setMsg(errMsg(err)); }
++  }
++
++  // وصول حجز الكول سنتر للأدمن والاستقبال بس (نفس صلاحية الـ API)
++  const canAppointment = user?.role === 'admin' || user?.role === 'receptionist';
++
++  return (
++    <section style={{ background: 'white', padding: 18, borderRadius: 12 }}>
++      <h3 style={{ marginTop: 0 }}>في انتظار الوصول النهارده ({rows.length})</h3>
++      {msg && <p>{msg}</p>}
++      <table style={{ width: '100%', textAlign: 'right' }}>
++        <thead><tr><th>الوقت</th><th>المريض</th><th>العيادة</th><th>الطبيب</th><th>نوع الزيارة</th><th></th></tr></thead>
++        <tbody>
++          {rows.map((r) => (
++            <tr key={r.id}>
++              <td>{r.time ?? '-'}</td><td>{r.mrn} - {r.patient}</td><td>{r.clinic ?? '-'}</td><td>{r.doctor ?? '-'}</td><td>{r.visitType ?? '-'}</td>
++              <td>{(r.source === 'visit' || canAppointment) && <button type="button" onClick={() => checkIn(r)}>Check in</button>}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  );
++}
+diff --git a/web/src/pages/BookingForm.tsx b/web/src/pages/BookingForm.tsx
+new file mode 100644
+index 0000000..012b271
+--- /dev/null
++++ b/web/src/pages/BookingForm.tsx
+@@ -0,0 +1,122 @@
++import { useEffect, useState } from 'react';
++import type { FormEvent, ReactNode } from 'react';
++import { api } from '../api';
++
++interface Named { id: string; name: string }
++interface Slot { clinicId: string; doctorId: string; dayOfWeek: number; start: string; end: string; doctor: string; slotMinutes: number }
++interface Options { patients: Named[]; clinics: Named[]; schedules: Slot[]; insurers: Named[]; companies: Named[]; types: string[] }
++
++export const errMsg = (err: unknown) => {
++  const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
++  return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
++};
++
++const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
++const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
++const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
++
++const empty = () => ({
++  patientId: '', clinicId: '', date: today(), shift: '', referrer: '', doctorId: '', visitType: '', time: '', present: '',
++  insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', patientPct: '100', notes: '',
++});
++type Values = ReturnType<typeof empty>;
++
++function Field({ label, children }: { label: string; children: ReactNode }) {
++  return <label style={{ display: 'grid', gap: 4 }}>{label}{children}</label>;
++}
++
++export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'; onSaved: () => void }) {
++  const [opt, setOpt] = useState<Options>({ patients: [], clinics: [], schedules: [], insurers: [], companies: [], types: [] });
++  const [v, setV] = useState<Values>(empty);
++  const [taken, setTaken] = useState<string[]>([]);
++  const [msg, setMsg] = useState('');
++  const [saving, setSaving] = useState(false);
++  const call = mode === 'call';
++
++  useEffect(() => { api.get('/booking/options').then((r) => setOpt(r.data)).catch((e) => setMsg(errMsg(e))); }, []);
++  useEffect(() => {
++    setTaken([]);
++    if (call && v.doctorId && v.date) api.get('/booking/taken', { params: { doctorId: v.doctorId, date: v.date } }).then((r) => setTaken(r.data)).catch((e) => setMsg(errMsg(e)));
++  }, [call, v.doctorId, v.date]);
++
++  const set = (k: keyof Values, value: string) => setV((old) => ({
++    ...old,
++    [k]: value,
++    // تغيير العيادة أو التاريخ بيمسح اللي مبني عليهم
++    ...(k === 'clinicId' || k === 'date' ? { shift: '', doctorId: '', time: '' } : {}),
++    ...(k === 'shift' ? { doctorId: '', time: '' } : {}),
++    ...(k === 'doctorId' ? { time: '' } : {}),
++  }));
++
++  const day = v.date ? new Date(`${v.date}T12:00:00`).getDay() : -1;
++  const slots = opt.schedules.filter((s) => s.clinicId === v.clinicId && s.dayOfWeek === day);
++  const shifts = [...new Set(slots.map((s) => `${s.start}-${s.end}`))];
++  const doctors = slots.filter((s) => `${s.start}-${s.end}` === v.shift);
++  const slot = doctors.find((s) => s.doctorId === v.doctorId);
++  const times: string[] = [];
++  if (slot) {
++    for (let m = toMin(slot.start); m + slot.slotMinutes <= toMin(slot.end); m += slot.slotMinutes) {
++      if (!taken.includes(toTime(m))) times.push(toTime(m));
++    }
++  }
++  const patientFee = (Number(v.fee) * Number(v.patientPct)) / 100;
++
++  async function save(e: FormEvent) {
++    e.preventDefault();
++    setMsg('');
++    setSaving(true);
++    const body: Record<string, unknown> = { ...v, fee: Number(v.fee), patientPct: Number(v.patientPct) };
++    Object.keys(body).forEach((k) => { if (body[k] === '' || body[k] === 'none') delete body[k]; });
++    if (call) delete body.present;
++    else { delete body.time; body.present = v.present === 'yes'; }
++    try {
++      await api.post(call ? '/booking/appointment' : '/booking/visit', body);
++      setV(empty());
++      setMsg(call ? 'تم حجز الموعد' : 'تم تسجيل الزيارة');
++      onSaved();
++    } catch (err) { setMsg(errMsg(err)); } finally { setSaving(false); }
++  }
++
++  const input = (k: keyof Values, label: string, props: Record<string, unknown> = {}) => (
++    <Field label={label}><input value={v[k]} onChange={(e) => set(k, e.target.value)} {...props} /></Field>
++  );
++  const select = (k: keyof Values, label: string, options: [string, string][], required = true) => (
++    <Field label={label}>
++      <select value={v[k]} onChange={(e) => set(k, e.target.value)} required={required}>
++        <option value="">اختار</option>
++        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
++      </select>
++    </Field>
++  );
++  const named = (list: Named[]): [string, string][] => list.map((x) => [x.id, x.name]);
++
++  return (
++    <form onSubmit={save} style={{ background: 'white', padding: 18, borderRadius: 12 }}>
++      <h3 style={{ marginTop: 0 }}>{call ? 'حجز موعد (الكول سنتر)' : 'زيارة العيادات الخارجية'}</h3>
++      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}>
++        {select('patientId', 'المريض *', named(opt.patients))}
++        {select('clinicId', 'العيادة *', named(opt.clinics))}
++        {input('date', 'تاريخ الزيارة *', { type: 'date', required: true, min: today(), max: call ? undefined : today() })}
++        {select('shift', 'الدوام *', shifts.map((s) => [s, s.replace('-', ' إلى ')]))}
++        {input('referrer', 'اسم الطبيب المحول')}
++        {select('doctorId', 'الطبيب *', doctors.map((d) => [d.doctorId, d.doctor]))}
++        {select('visitType', 'نوع الزيارة *', opt.types.map((t) => [t, t]))}
++        {call
++          ? select('time', 'الوقت *', times.map((t) => [t, t]))
++          : select('present', 'التوفر *', [['yes', 'المريض موجود بالعيادة'], ['no', 'المريض غير موجود بالعيادة']])}
++        {select('insurerId', 'شركة التأمين *', [['none', 'بدون تأمين'], ...named(opt.insurers)])}
++        {select('companyId', 'التعاقد *', named(opt.companies))}
++        {input('employer', 'الشركة')}
++        {!call && input('cardNo', 'رقم بطاقة التأمين')}
++        {!call && input('cardExpiry', 'تاريخ انتهاء بطاقة التأمين', { type: 'date' })}
++        {input('fee', 'رسوم الزيارة (جنيه مصري)', { type: 'number', min: 0, step: '0.01', required: true })}
++        {input('patientPct', 'حصة المريض (%)', { type: 'number', min: 0, max: 100, step: '0.01', required: true })}
++        <Field label="رسوم المريض (جنيه مصري)"><input value={patientFee.toFixed(2)} readOnly /></Field>
++        <div style={{ gridColumn: '1 / -1' }}>{input('notes', 'الملاحظات')}</div>
++      </div>
++      {v.clinicId && v.date && shifts.length === 0 && <p>مفيش دكاترة في جدول العيادة دي في اليوم ده.</p>}
++      {msg && <p style={{ color: msg.startsWith('تم') ? '#15803d' : '#b91c1c' }}>{msg}</p>}
++      <button disabled={saving} style={{ marginTop: 12 }}>{call ? 'حجز' : 'تسجيل الزيارة'}</button>
++    </form>
++  );
++}
+diff --git a/web/src/pages/Visits.tsx b/web/src/pages/Visits.tsx
+index ba1be48..5db9d42 100644
+--- a/web/src/pages/Visits.tsx
++++ b/web/src/pages/Visits.tsx
+@@ -1,4 +1,6 @@
+ import ProfileBox from './ProfileBox';
++import Arrivals from './Arrivals';
++import BookingForm from './BookingForm';
+ import { useEffect, useState } from 'react';
+ import type { CSSProperties, FormEvent, ReactNode } from 'react';
+ import { Link } from 'react-router-dom';
+@@ -118,10 +120,10 @@ export default function Visits() {
+   const [filter, setFilter] = useState('');
+   const [clinics, setClinics] = useState<ClinicOpt[]>([]);
+   const [clinicFilter, setClinicFilter] = useState('');
+-  const [type, setType] = useState('clinic');
+   const [msg, setMsg] = useState('');
+   const [openId, setOpenId] = useState('');
+   const [items, setItems] = useState<ItemOpt[]>([]);
++  const [version, setVersion] = useState(0);
+ 
+   const load = () => api.get('/visits', { params: { patientId: filter || undefined, clinicId: clinicFilter || undefined } })
+     .then((r) => setVisits(r.data)).catch(() => setMsg('تعذّر التحميل'));
+@@ -192,26 +194,15 @@ export default function Visits() {
+           </div>
+         </div>
+ 
+-        {/* تسجيل زيارة */}
++        <Arrivals version={version} onCheckIn={load} />
++
++        <BookingForm mode="clinic" onSaved={() => { setVersion((n) => n + 1); load(); }} />
++
++        {/* تسجيل طوارئ */}
+         <form onSubmit={(e) => send(e, 'post', '/visits')} style={card}>
+-          <h3 style={{ margin: '0 0 14px' }}>تسجيل زيارة جديدة</h3>
+-
+-          <input type="hidden" name="type" value={type} />
+-          <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: 10, padding: 4, marginBottom: 14 }}>
+-            {[['clinic', 'عيادة'], ['emergency', 'طوارئ']].map(([val, text]) => (
+-              <button
+-                key={val}
+-                type="button"
+-                onClick={() => setType(val)}
+-                style={{
+-                  padding: '8px 26px', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 700, fontSize: 14,
+-                  background: type === val ? (val === 'emergency' ? '#dc2626' : '#2563eb') : 'transparent',
+-                  color: type === val ? 'white' : '#475569',
+-                }}
+-              >{text}</button>
+-            ))}
+-          </div>
++          <h3 style={{ margin: '0 0 14px' }}>تسجيل طوارئ</h3>
+ 
++          <input type="hidden" name="type" value="emergency" />
+           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}>
+             <label style={label}>المريض
+               <select name="patientId" required style={input}>
+@@ -220,28 +211,17 @@ export default function Visits() {
+               </select>
+             </label>
+ 
+-            {type === 'clinic' && (
+-              <label style={label}>العيادة
+-                <select name="clinicId" required style={input}>
+-                  <option value="">اختار العيادة</option>
+-                  {clinics.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+-                </select>
+-              </label>
+-            )}
+-
+-            {type === 'emergency' && (
+-              <label style={label}>درجة الفرز
++            <label style={label}>درجة الفرز
+                 <select name="triage" defaultValue={3} style={input}>
+                   {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>فرز {n}{n === 1 ? ' (حرج)' : ''}</option>)}
+                 </select>
+               </label>
+-            )}
+ 
+             <label style={{ ...label, gridColumn: 'span 2' }}>الشكوى
+               <input name="complaint" placeholder="اكتب شكوى المريض" required style={input} />
+             </label>
+ 
+-            <button style={{ ...btnPrimary, background: type === 'emergency' ? '#dc2626' : '#2563eb', height: 40 }}>تسجيل الزيارة</button>
++            <button style={{ ...btnPrimary, background: '#dc2626', height: 40 }}>تسجيل الطوارئ</button>
+           </div>
+         </form>
+ 
