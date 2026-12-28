@@ -76,6 +76,7 @@ const labels: Record<string, string> = {
   'screen.supplier-accounts': 'شاشة: حسابات الموردين والدفعات',
   'screen.surgery': 'شاشة: العمليات',
   'screen.visits': 'شاشة: العيادات والطوارئ',
+  'screen.visit-classes': 'شاشة: تصنيفات الكشف',
   'screen.wards': 'شاشة: الأقسام والأسرّة',
   'screen.employee-file': 'شاشة: ملف الموظف',
   'screen.hr': 'شاشة: حركات شؤون الموظفين',

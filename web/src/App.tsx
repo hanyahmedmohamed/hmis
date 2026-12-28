@@ -63,6 +63,7 @@ import GoodsVoucher from './pages/GoodsVoucher';
 import Suppliers from './pages/Suppliers';
 import IssuesDispense from './pages/IssuesDispense';
 import Clinics from './pages/Clinics';
+import VisitClasses from './pages/VisitClasses';
 import Charges from './pages/Charges';
 import Cancellations from './pages/Cancellations';
 import { CashierIn, CashierOut } from './pages/Cashier';
@@ -188,6 +189,7 @@ export default function App() {
 <Route path="/suppliers" element={<Protected any={['inventory.manage']}><Suppliers /></Protected>} />
 <Route path="/dispense" element={<Protected><PatientDispense /></Protected>} />
 <Route path="/issues-dispense" element={<Protected><IssuesDispense /></Protected>} />
+<Route path="/visit-classes" element={<Protected any={['prices.manage']}><VisitClasses /></Protected>} />
 <Route path="/clinics" element={<Protected><Clinics /></Protected>} />
 <Route path="/charges-out" element={<Protected><Charges kind="outpatient" /></Protected>} />
 <Route path="/charges-in" element={<Protected><Charges kind="inpatient" /></Protected>} />

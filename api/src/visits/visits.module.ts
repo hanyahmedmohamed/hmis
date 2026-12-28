@@ -1,4 +1,5 @@
 import { ProfileController } from './profile.controller';
+import { chargeVisit } from '../appointments/visit-price';
 import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, Min, MinLength } from 'class-validator';
@@ -101,6 +102,7 @@ export class VisitsController {
         [appt.patientId, complaint, req.user.email, appt.booking?.clinicId ?? slot?.clinicId ?? null, id, appt.doctorId,
           appt.booking ? JSON.stringify({ ...appt.booking, present: true }) : null, appt.booking?.companyId ?? null],
       );
+      await chargeVisit(m, visit.id, req.user.email);
       await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);
       return { ok: true, visitId: visit.id };
     });
