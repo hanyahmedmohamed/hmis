@@ -45,6 +45,10 @@ export class OptPctDto {
 export class GeneralPctDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) pct: number;
 }
+export class ClinicFeeDto {
+  @IsUUID() visitTypeId: string;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) price: number;
+}
 export class BasketItemDto {
   @IsUUID() serviceId: string;
   @IsInt() @Min(1) @Max(10000) qty: number;
@@ -172,6 +176,30 @@ export class PricesController {
   async setItem(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto) {
     await this.db.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [id, d.price]);
     return { ok: true };
+  }
+
+  // ---------- أسعار العيادات ----------
+
+  @Get('clinic-fees')
+  @RequirePermissions(Permission.PricesManage)
+  clinicFees() {
+    return this.db.query(`SELECT cs."serviceId", cs."visitTypeId", c."name" AS "clinic", t."name" AS "type"
+      FROM "clinic_services" cs JOIN "clinics" c ON c."id" = cs."clinicId" JOIN "visit_types" t ON t."id" = cs."visitTypeId"
+      WHERE cs."isActive" AND c."isActive" AND t."isActive" ORDER BY c."name"`);
+  }
+
+  // نفس السعر لنوع الكشف ده على كل العيادات الشغالة في القايمة دي
+  @Put('clinic-fees/:listId')
+  @RequirePermissions(Permission.PricesManage)
+  async setClinicFees(@Param('listId', ParseUUIDPipe) listId: string, @Body() d: ClinicFeeDto) {
+    const rows = await this.db.query(
+      `INSERT INTO "list_prices" ("listId", "serviceId", "price")
+       SELECT $1, cs."serviceId", $3 FROM "clinic_services" cs JOIN "clinics" c ON c."id" = cs."clinicId"
+       WHERE cs."visitTypeId" = $2 AND cs."isActive" AND c."isActive"
+       ON CONFLICT ("listId", "serviceId") DO UPDATE SET "price" = $3 RETURNING "serviceId"`,
+      [listId, d.visitTypeId, d.price],
+    );
+    return { count: rows.length };
   }
 
   // ---------- الشركات ----------

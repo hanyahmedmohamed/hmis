@@ -6,9 +6,10 @@ import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { both, searchText } from '../names';
 import CompanyCopay from './CompanyCopay';
+import type { Rule as CopayRule } from './CompanyCopay';
 
 interface List { id: string; name: string; nameEn: string | null }
-interface Company { id: string; name: string; nameEn: string | null; listId: string; discountPct: string }
+interface Company { id: string; name: string; nameEn: string | null; listId: string; discountPct: string; isCash?: boolean }
 interface Rule { companyId: string; category: string; discountPct: string | null; feePct: string | null }
 interface ListRule { listId: string; category: string; feePct: string; feeServiceId: string | null }
 interface Special { companyId: string; serviceId: string; price: string }
@@ -34,6 +35,11 @@ export default function Companies() {
   const [search, setSearch] = useState('');
   const [quote, setQuote] = useState('');
   const [msg, setMsg] = useState('');
+  const [category, setCategory] = useState('');
+  const [copay, setCopay] = useState<CopayRule[]>([]);
+  const [copayDrafts, setCopayDrafts] = useState<Record<string, { type: string; value: string }>>({});
+  const [copayVersion, setCopayVersion] = useState(0);
+  const [listCopayRules, setListCopayRules] = useState<{ serviceId: string; type: string; value: string }[]>([]);
 
   async function load() {
     try {
@@ -54,6 +60,10 @@ export default function Companies() {
   useEffect(() => {
     if (!companyListId) { setEffective([]); return; }
     let live = true;
+    setListCopayRules([]);
+    api.get(`/list-base/${companyListId}/copay`)
+      .then((r) => { if (live) setListCopayRules(r.data); })
+      .catch(() => { if (live) setListCopayRules([]); });
     api.get(`/list-base/${companyListId}/effective`)
       .then((r) => { if (live) setEffective(r.data); })
       .catch(() => { if (live) setEffective([]); });
@@ -108,12 +118,63 @@ export default function Companies() {
     }
   }
 
+  // تعديل تحمّل خدمة من جوه الجدول. "تلقائي" = يمشي على القسم أو العقد
+  const copayCell = (s: Service) => {
+    if (company?.isCash) return copayOf(s);
+    const own = copay.find((x) => x.serviceId === s.id && x.type);
+    const key = `${companyId}|${s.id}`;
+    const d = copayDrafts[key] ?? { type: own?.type ?? '', value: own?.value != null ? String(Number(own.value)) : '' };
+    const edit = (patch: Partial<typeof d>) => setCopayDrafts({ ...copayDrafts, [key]: { ...d, ...patch } });
+    const save = () => {
+      if (d.type && (d.value === '' || Number(d.value) < 0 || (d.type === 'pct' && Number(d.value) > 100))) {
+        setMsg(t('اكتب قيمة تحمّل صح (النسبة من 0 إلى 100)'));
+        return;
+      }
+      act(async () => {
+        if (d.type) await api.put('/copay-rules', { companyId, serviceId: s.id, type: d.type, value: Number(d.value) });
+        else if (own) await api.delete(`/copay-rules/${own.id}`);
+        setCopayDrafts(({ [key]: _, ...rest }) => rest);
+        setCopayVersion((v) => v + 1);
+      });
+    };
+    return (
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select value={d.type} onChange={(e) => edit({ type: e.target.value })}>
+          <option value="">{t('تلقائي')}</option>
+          <option value="pct">{t('نسبة %')}</option>
+          <option value="amount">{t('مبلغ')}</option>
+        </select>
+        <input type="number" min={0} max={d.type === 'pct' ? 100 : undefined} step="0.01" value={d.value} disabled={!d.type}
+          onChange={(e) => edit({ value: e.target.value })} style={{ width: 80 }} />
+        <button type="button" disabled={!copayDrafts[key]} onClick={save}>{t('حفظ')}</button>
+        {!own && !copayDrafts[key] && <small style={{ color: '#64748b' }}>{copayOf(s)}</small>}
+      </div>
+    );
+  };
+
   if (!can('prices.manage')) return <div dir={dir()} style={{ padding: 24 }}><Link to="/">{t("الرئيسية")}</Link><p>{t("مفيش صلاحية")}</p></div>;
 
   const effMap = new Map(effective.map((e) => [e.serviceId, e]));
   const specialMap = new Map(special.filter((p) => p.companyId === companyId).map((p) => [p.serviceId, p.price]));
   const q = search.trim().toLowerCase();
-  const matches = services.filter((s) => effMap.has(s.id) && (!q || searchText(s.code, s.name, s.nameEn).includes(q)));
+  // خدمات العيادات بتظهر حتى لو لسه من غير سعر
+  const matches = services.filter((s) => (effMap.has(s.id) || specialMap.has(s.id) || s.category === 'عيادات')
+    && (!category || s.category === category) && (!q || searchText(s.code, s.name, s.nameEn).includes(q)));
+  const isAdmin = user?.role === 'admin';
+
+  // نفس ترتيب الفاتورة: الخدمة، وبعدين القسم، وبعدين العقد كله
+  const copayOf = (s: Service) => {
+    if (company?.isCash) return t('نقدي: المريض يدفع الكل');
+    const own = copay.find((x) => x.serviceId === s.id && x.type);
+    const fromList = listCopayRules.find((x) => x.serviceId === s.id);
+    if (!own && fromList) return `${fromList.type === 'pct' ? `${Number(fromList.value)}%` : `${Number(fromList.value)} ${t('جنيه')}`} (${t('القايمة')})`;
+    const r = own
+      ?? copay.find((x) => !x.serviceId && x.category === s.category && x.type)
+      ?? copay.find((x) => !x.serviceId && !x.category && x.type);
+    if (!r) return t('مفيش');
+    const value = r.type === 'pct' ? `${Number(r.value)}%` : `${Number(r.value)} ${t('جنيه')}`;
+    return `${value} (${r.serviceId ? t('الخدمة') : r.category ? t('القسم') : t('العقد')})`;
+  };
   const align = { textAlign: dir() === 'rtl' ? 'right' : 'left' } as const;
 
   return (
@@ -145,7 +206,7 @@ export default function Companies() {
           <button>{t("إضافة")}</button>
         </form>
         <h4>{t("اختار شركة للتعديل")}</h4>
-        <select value={companyId} onChange={(e) => { setCompanyId(e.target.value); setQuote(''); setSearch(''); }}>
+        <select value={companyId} onChange={(e) => { setCompanyId(e.target.value); setQuote(''); setSearch(''); setCategory(''); setCopay([]); }}>
           <option value="">—</option>
           {companies.map((c) => <option key={c.id} value={c.id}>{both(c.name, c.nameEn)}</option>)}
         </select>
@@ -190,25 +251,38 @@ export default function Companies() {
             </table>
           </section>
 
-          {user?.role === 'admin' && <CompanyCopay key={companyId} companyId={companyId} />}
+          {user?.role === 'admin' && <CompanyCopay key={companyId} companyId={companyId} onRules={setCopay} version={copayVersion} />}
 
           <section style={box}>
             <h3 style={{ marginTop: 0 }}>{t("أسعار القايمة المربوطة")}</h3>
             <p style={{ marginTop: 0, color: '#64748b' }}>{t("الأسعار الفعلية للقايمة (تشمل المحسوب من قايمة تانية). السعر الخاص للشركة بيظهر قدام الخدمة")}.</p>
-            <input placeholder={t("بحث بالكود أو الاسم (عربي/English)")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260, marginBottom: 12 }} />
-            {effective.length === 0 ? <p>{t("القايمة دي مفيهاش أسعار")}</p> : (
+            <input placeholder={t("بحث بالكود أو الاسم (عربي/English)")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 260, marginBottom: 12 }} />{' '}
+            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">{t("كل الأقسام")}</option>
+              {categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>)}
+            </select>
+            {matches.length === 0 ? <p>{t("مفيش خدمات")}</p> : (
               <table style={{ width: '100%', textAlign: 'start' }}>
-                <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>{t("القسم")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالشركة")}</th></tr></thead>
+                <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>{t("القسم")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالشركة")}</th>{isAdmin && <th>{t("تحمّل المريض")}</th>}</tr></thead>
                 <tbody>
                   {matches.slice(0, SHOW_MAX).map((s) => {
-                    const e = effMap.get(s.id)!;
+                    const e = effMap.get(s.id);
                     return (
                       <tr key={s.id}>
                         <td dir="ltr" style={align}>{s.code}</td>
                         <td>{both(s.name, s.nameEn)}</td>
                         <td>{s.category}</td>
-                        <td>{e.price} {e.source === 'derived' && <small style={{ color: '#64748b' }}>{t("محسوب")}</small>}</td>
-                        <td>{specialMap.get(s.id) ?? '—'}</td>
+                        <td>{e ? e.price : t('مش مسعّرة')} {e?.source === 'derived' && <small style={{ color: '#64748b' }}>{t("محسوب")}</small>}</td>
+                        <td>
+                          <input type="number" min={0} step="0.01" key={`sp-${companyId}-${s.id}-${specialMap.get(s.id) ?? ''}`} defaultValue={specialMap.get(s.id) ?? ''} placeholder="—" style={{ width: 90 }}
+                            onBlur={(ev) => {
+                              const old = specialMap.get(s.id);
+                              const url = `/prices/companies/${companyId}/service/${s.id}`;
+                              if (ev.target.value === '') { if (old != null) act(() => api.delete(url)); }
+                              else if (old == null || Number(ev.target.value) !== Number(old)) act(() => api.put(url, { price: Number(ev.target.value) }));
+                            }} />
+                        </td>
+                        {isAdmin && <td>{copayCell(s)}</td>}
                       </tr>
                     );
                   })}

@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { both, searchText } from '../names';
+import CopayCell from './CopayCell';
+import type { Copay } from './CopayCell';
 
 interface List { id: string; name: string; nameEn: string | null; isDefault: boolean; baseListId: string | null; basePct: string }
 interface Service { id: string; code: string; name: string; nameEn: string | null; category: string }
@@ -15,11 +17,14 @@ interface Rule { category: string; basePct: string | null; feePct: string; feeSe
 interface Cat { name: string; nameEn: string | null }
 interface PackItem { id: string; packageId: string; serviceId: string | null; description: string; qty: number }
 
+interface ClinicFee { serviceId: string; visitTypeId: string; clinic: string; type: string }
+
 const box = { background: 'white', padding: 20, borderRadius: 12 };
 
 export default function Prices() {
   useLang();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const [copay, setCopay] = useState<Copay[]>([]);
   const [lists, setLists] = useState<List[]>([]);
   const [listId, setListId] = useState('');
   const [services, setServices] = useState<Service[]>([]);
@@ -35,6 +40,8 @@ export default function Prices() {
   const [search, setSearch] = useState('');
   const [onlyPriced, setOnlyPriced] = useState(false);
   const [msg, setMsg] = useState('');
+  const [clinicFees, setClinicFees] = useState<ClinicFee[]>([]);
+  const [typeId, setTypeId] = useState('');
 
   async function load(id = listId) {
     try {
@@ -43,9 +50,13 @@ export default function Prices() {
       setLists(p.data.lists); setListId(cur); setDrugs(p.data.drugs); setItems(p.data.items); setPackItems(p.data.pkgItems ?? []);
       const [s, c] = await Promise.all([api.get('/catalog'), api.get('/categories')]);
       setServices(s.data); setCategories(c.data);
+      const cf: ClinicFee[] = (await api.get('/prices/clinic-fees')).data;
+      setClinicFees(cf);
+      setTypeId((old) => old || (cf.find((x) => x.type === 'كشف') ?? cf[0])?.visitTypeId || '');
       if (cur) {
         const [pr, ru, ef] = await Promise.all([api.get(`/catalog/list/${cur}`), api.get(`/list-rules/${cur}`), api.get(`/list-base/${cur}/effective`)]);
         setPriced(pr.data); setRules(ru.data); setEffective(ef.data);
+        setCopay((await api.get(`/list-base/${cur}/copay`)).data);
       }
     } catch {
       setMsg(t('تعذّر التحميل (محتاج صلاحية قايمة الأسعار)'));
@@ -125,6 +136,11 @@ export default function Prices() {
   const currentName = current ? both(current.name, current.nameEn) : '';
   const derived = !!current?.baseListId;
   const general = Number(current?.basePct ?? 0) || 0;
+  const visitTypes = [...new Map(clinicFees.map((c) => [c.visitTypeId, c.type]))];
+  const applyAll = (price: number) => {
+    if (!window.confirm(`${t('تطبيق السعر')} ${price} ${t('على كل العيادات؟ الأسعار المكتوبة هتتغير')}`)) return;
+    act(() => api.put(`/prices/clinic-fees/${listId}`, { visitTypeId: typeId, price }), t('تم التطبيق على كل العيادات'));
+  };
   const catOptions = categories.map((c) => <option key={c.name} value={c.name}>{both(c.name, c.nameEn)}</option>);
 
   return (
@@ -199,6 +215,32 @@ export default function Prices() {
         </table>
       </section>
 
+      <section style={box}>
+        <h3 style={{ marginTop: 0 }}>{t("أسعار العيادات")}: {currentName}</h3>
+        <p style={{ marginTop: 0, color: '#64748b' }}>{t("اكتب سعر العيادة، وبعدين دوس «طبّق على الكل» عشان ينزل على باقي العيادات")}</p>
+        <select value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+          {visitTypes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <table style={{ width: '100%', textAlign: 'start', marginTop: 8 }}>
+          <thead><tr><th>{t("العيادة")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالقايمة")}</th><th></th></tr></thead>
+          <tbody>
+            {clinicFees.filter((c) => c.visitTypeId === typeId).map((c) => {
+              const own = ownMap.get(c.serviceId);
+              const e = effMap.get(c.serviceId);
+              return (
+                <tr key={c.serviceId}>
+                  <td>{c.clinic}</td>
+                  <td>{e ? e.price : t('مش مسعّرة')}</td>
+                  <td>{priceInput(c.serviceId, own?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${c.serviceId}`, { price: n }))}</td>
+                  <td><button disabled={!e} onClick={() => applyAll(e!.price)}>{t("طبّق على الكل")}</button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {clinicFees.length === 0 && <p>{t("مفيش خدمات عيادات (ضيف عيادة من شاشة العيادات)")}</p>}
+      </section>
+
       <details style={box}>
         <summary>{t("لصق أسعار من إكسل (بالكود)")}</summary>
         <p style={{ color: '#64748b' }}>{t("كل سطر: الكود، السعر. الكود لازم يكون موجود في دليل الخدمات. مثال")}: <span dir="ltr">LR90, 450</span></p>
@@ -220,7 +262,7 @@ export default function Prices() {
           <label><input type="checkbox" checked={onlyPriced} onChange={(e) => setOnlyPriced(e.target.checked)} /> {t("المسعّرة بس")}</label>
         </div>
         <table style={{ width: '100%', textAlign: 'start' }}>
-          <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>English</th><th>{t("القسم")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالقايمة")}</th><th></th></tr></thead>
+          <thead><tr><th>{t("الكود")}</th><th>{t("الاسم")}</th><th>English</th><th>{t("القسم")}</th><th>{t("السعر الفعلي")}</th><th>{t("سعر خاص بالقايمة")}</th>{user?.role === 'admin' && <th>{t("تحمّل المريض")}</th>}<th></th></tr></thead>
           <tbody>
             {shown.map((s) => {
               const p = ownMap.get(s.id);
@@ -231,6 +273,11 @@ export default function Prices() {
                   <td>{both(s.category, catEn(s.category))}</td>
                   <td>{e ? e.price : '—'} {e?.source === 'derived' && <small style={{ color: '#64748b' }}>{t("محسوب")}</small>}</td>
                   <td>{priceInput(s.id, p?.price ?? '', (n) => api.put(`/catalog/list/${listId}/${s.id}`, { price: n }), e ? t('محسوب') : t('مش مسعّرة'))}</td>
+                  {user?.role === 'admin' && (() => {
+                    const c = copay.find((x) => x.serviceId === s.id);
+                    const url = `/list-base/${listId}/copay/${s.id}`;
+                    return <td><CopayCell key={`${listId}-${s.id}-${c?.type}-${c?.value}`} current={c} onSave={(n) => act(() => (n ? api.put(url, n) : api.delete(url)))} /></td>;
+                  })()}
                   <td>{p && <button onClick={() => act(() => api.delete(`/catalog/list/${listId}/${s.id}`))}>{t("شيل من القايمة")}</button>}</td>
                 </tr>
               );

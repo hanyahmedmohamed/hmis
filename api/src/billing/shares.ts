@@ -1,4 +1,5 @@
 import { EntityManager } from 'typeorm';
+import { listCopay } from './list-copay';
 
 // تقسيم الحساب بين المريض والشركة (الآجل): تحمّل المريض، والخدمة الطبية بنفس النسبة، وحد أقصى لمدفوع الشركة
 export interface ShareLine {
@@ -83,9 +84,12 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
 // بيرجع null لو المريض نقدي: الحساب وقتها زي ما هو (تأمين المريض)
 export async function companyShares(m: EntityManager, companyId: string | null, encounterId: string, lines: ShareLine[]) {
   if (!companyId) return null;
-  const [co] = await m.query('SELECT "name", "isCash" FROM "companies" WHERE "id" = $1', [companyId]);
+  const [co] = await m.query('SELECT "name", "isCash", "listId" FROM "companies" WHERE "id" = $1', [companyId]);
   if (!co || co.isCash) return null;
-  const rules: Rule[] = await m.query('SELECT * FROM "copay_rules" WHERE "companyId" = $1', [companyId]);
+  const own: Rule[] = await m.query('SELECT * FROM "copay_rules" WHERE "companyId" = $1', [companyId]);
+  // الأولوية: خدمة في عقد الشركة، ثم الخدمة في قايمة الأسعار، ثم القسم، ثم العقد كله
+  const fromList = (await listCopay(m, co.listId)).map((r) => ({ category: null, serviceId: r.serviceId, type: r.type, value: r.value, maxCompany: null }));
+  const rules: Rule[] = [...own, ...fromList];
   const prior: { total: string; byCategory: Record<string, number> | null }[] = await m.query(
     `SELECT "insurerShare" AS "total", "companyByCategory" AS "byCategory" FROM "invoices" WHERE "encounterId" = $1 AND "status" <> 'void'`, [encounterId]);
   const used: Used = { total: 0, byCategory: {} };

@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from '../api';
 
-interface Rule { id: string; category: string | null; serviceId: string | null; serviceName: string | null; type: string | null; value: string | null; maxCompany: string | null }
+export interface Rule { id: string; category: string | null; serviceId: string | null; serviceName: string | null; type: string | null; value: string | null; maxCompany: string | null }
 const box = { background: 'white', padding: 20, borderRadius: 12, marginBottom: 16 };
 const row = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } as const;
 
 // قسم جوه شاشة الشركات: تحمّل المريض وحدود مدفوع الشركة
-export default function CompanyCopay({ companyId }: { companyId: string }) {
+export default function CompanyCopay({ companyId, onRules, version }: { companyId: string; onRules: (rules: Rule[]) => void; version: number }) {
   const [opt, setOpt] = useState({ companies: [] as { id: string; name: string }[], services: [] as { id: string; name: string; category: string }[], categories: [] as string[] });
   const [scope, setScope] = useState<'all' | 'category' | 'service'>('all');
   const [rules, setRules] = useState<Rule[]>([]);
@@ -17,12 +17,13 @@ export default function CompanyCopay({ companyId }: { companyId: string }) {
     const m = (e as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
     return Array.isArray(m) ? m.join('، ') : (m ?? 'حصل خطأ');
   };
-  const load = () => api.get('/copay-rules', { params: { companyId } }).then((r) => setRules(r.data)).catch((e) => setError(errorText(e)));
+  const load = () => api.get('/copay-rules', { params: { companyId } }).then((r) => { setRules(r.data); onRules(r.data); }).catch((e) => setError(errorText(e)));
   useEffect(() => {
     setError(''); setRules([]); setScope('all');
     api.get('/copay-rules/options').then((r) => setOpt(r.data)).catch((e) => setError(errorText(e)));
     load();
   }, [companyId]);
+  useEffect(() => { if (version) load(); }, [version]);
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
