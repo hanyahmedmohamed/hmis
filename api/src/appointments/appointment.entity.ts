@@ -43,6 +43,10 @@ export class Appointment {
   @Column({ type: 'varchar', nullable: true })
   notes: string | null;
 
+  // بيانات الحجز: العيادة، نوع الزيارة، التأمين والرسوم
+  @Column({ type: 'jsonb', nullable: true })
+  booking: Record<string, unknown> | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

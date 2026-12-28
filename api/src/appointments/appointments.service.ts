@@ -45,7 +45,7 @@ export class AppointmentsService {
     private dataSource: DataSource,
   ) {}
 
-  async create(dto: CreateAppointmentDto) {
+  async create(dto: CreateAppointmentDto, booking: Record<string, unknown> | null = null) {
     const patient = await this.patientsService.findOne(dto.patientId);
     if (!patient) throw new NotFoundException('المريض غير موجود');
 
@@ -110,6 +110,7 @@ export class AppointmentsService {
         startsAt,
         endsAt,
         notes: dto.notes ?? null,
+        booking,
       });
       return manager.save(appointment);
     });

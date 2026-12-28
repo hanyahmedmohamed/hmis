@@ -5,10 +5,11 @@ import { PatientsModule } from '../patients/patients.module';
 import { Appointment } from './appointment.entity';
 import { AppointmentsController } from './appointments.controller';
 import { AppointmentsService } from './appointments.service';
+import { BookingController } from './booking.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Appointment]), DoctorsModule, PatientsModule],
-  controllers: [AppointmentsController],
+  controllers: [AppointmentsController, BookingController],
   providers: [AppointmentsService],
 })
 export class AppointmentsModule {}

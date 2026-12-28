@@ -78,7 +78,7 @@ export class VisitsController {
   async fromAppointment(@Param('id', ParseUUIDPipe) id: string, @Body() d: CheckInDto, @Req() req: U) {
     return this.db.transaction(async (m) => {
       const [appt] = await m.query(
-        'SELECT "id", "patientId", "doctorId", "startsAt", "status", "notes" FROM "appointments" WHERE "id" = $1 FOR UPDATE',
+        'SELECT "id", "patientId", "doctorId", "startsAt", "status", "notes", "booking" FROM "appointments" WHERE "id" = $1 FOR UPDATE',
         [id],
       );
       if (!appt) throw new BadRequestException('الموعد غير موجود');
@@ -97,8 +97,9 @@ export class VisitsController {
 
       const complaint = d.complaint?.trim() || appt.notes || 'كشف بموعد مسبق';
       const [visit] = await m.query(
-        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1)) RETURNING "id"`,
-        [appt.patientId, complaint, req.user.email, slot?.clinicId ?? null, id],
+        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "assignedDoctorId", "booking", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::uuid, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1))) RETURNING "id"`,
+        [appt.patientId, complaint, req.user.email, appt.booking?.clinicId ?? slot?.clinicId ?? null, id, appt.doctorId,
+          appt.booking ? JSON.stringify({ ...appt.booking, present: true }) : null, appt.booking?.companyId ?? null],
       );
       await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);
       return { ok: true, visitId: visit.id };

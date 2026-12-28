@@ -1,4 +1,6 @@
 import ProfileBox from './ProfileBox';
+import Arrivals from './Arrivals';
+import BookingForm from './BookingForm';
 import { useEffect, useState } from 'react';
 import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -118,10 +120,10 @@ export default function Visits() {
   const [filter, setFilter] = useState('');
   const [clinics, setClinics] = useState<ClinicOpt[]>([]);
   const [clinicFilter, setClinicFilter] = useState('');
-  const [type, setType] = useState('clinic');
   const [msg, setMsg] = useState('');
   const [openId, setOpenId] = useState('');
   const [items, setItems] = useState<ItemOpt[]>([]);
+  const [version, setVersion] = useState(0);
 
   const load = () => api.get('/visits', { params: { patientId: filter || undefined, clinicId: clinicFilter || undefined } })
     .then((r) => setVisits(r.data)).catch(() => setMsg('تعذّر التحميل'));
@@ -192,26 +194,15 @@ export default function Visits() {
           </div>
         </div>
 
-        {/* تسجيل زيارة */}
+        <Arrivals version={version} onCheckIn={load} />
+
+        <BookingForm mode="clinic" onSaved={() => { setVersion((n) => n + 1); load(); }} />
+
+        {/* تسجيل طوارئ */}
         <form onSubmit={(e) => send(e, 'post', '/visits')} style={card}>
-          <h3 style={{ margin: '0 0 14px' }}>تسجيل زيارة جديدة</h3>
+          <h3 style={{ margin: '0 0 14px' }}>تسجيل طوارئ</h3>
 
-          <input type="hidden" name="type" value={type} />
-          <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: 10, padding: 4, marginBottom: 14 }}>
-            {[['clinic', 'عيادة'], ['emergency', 'طوارئ']].map(([val, text]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setType(val)}
-                style={{
-                  padding: '8px 26px', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 700, fontSize: 14,
-                  background: type === val ? (val === 'emergency' ? '#dc2626' : '#2563eb') : 'transparent',
-                  color: type === val ? 'white' : '#475569',
-                }}
-              >{text}</button>
-            ))}
-          </div>
-
+          <input type="hidden" name="type" value="emergency" />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}>
             <label style={label}>المريض
               <select name="patientId" required style={input}>
@@ -220,28 +211,17 @@ export default function Visits() {
               </select>
             </label>
 
-            {type === 'clinic' && (
-              <label style={label}>العيادة
-                <select name="clinicId" required style={input}>
-                  <option value="">اختار العيادة</option>
-                  {clinics.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>
-            )}
-
-            {type === 'emergency' && (
-              <label style={label}>درجة الفرز
+            <label style={label}>درجة الفرز
                 <select name="triage" defaultValue={3} style={input}>
                   {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>فرز {n}{n === 1 ? ' (حرج)' : ''}</option>)}
                 </select>
               </label>
-            )}
 
             <label style={{ ...label, gridColumn: 'span 2' }}>الشكوى
               <input name="complaint" placeholder="اكتب شكوى المريض" required style={input} />
             </label>
 
-            <button style={{ ...btnPrimary, background: type === 'emergency' ? '#dc2626' : '#2563eb', height: 40 }}>تسجيل الزيارة</button>
+            <button style={{ ...btnPrimary, background: '#dc2626', height: 40 }}>تسجيل الطوارئ</button>
           </div>
         </form>
 

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
+import BookingForm from './BookingForm';
 
 interface Patient {
   id: string;
@@ -26,33 +26,19 @@ interface Appointment {
 }
 
 const statusNames = { booked: 'محجوز', completed: 'تم', cancelled: 'ملغي' };
-const input = { padding: 8, width: '100%', boxSizing: 'border-box' as const };
 
 export default function Appointments() {
   const { user } = useAuth();
   const canBook = user?.role === 'admin' || user?.role === 'receptionist';
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
 
-  const [patientId, setPatientId] = useState('');
-  const [doctorId, setDoctorId] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('10:00');
-
   async function load() {
     try {
-      const [a, p, d] = await Promise.all([
-        api.get('/appointments'),
-        api.get('/patients'),
-        api.get('/doctors'),
-      ]);
+      const a = await api.get('/appointments');
       setAppointments(a.data);
-      setPatients(p.data);
-      setDoctors(d.data);
     } catch {
       setError('تعذّر تحميل البيانات');
     }
@@ -61,23 +47,6 @@ export default function Appointments() {
   useEffect(() => {
     load();
   }, []);
-
-  async function handleBook(e: FormEvent) {
-    e.preventDefault();
-    setError('');
-    setMsg('');
-    try {
-      // الوقت اللي المستخدم كتبه بيتحسب بتوقيت جهازه، والباك بيحوّله لتوقيت القاهرة
-      const startsAt = new Date(`${date}T${time}:00`).toISOString();
-      await api.post('/appointments', { patientId, doctorId, startsAt });
-      setMsg('تم حجز الموعد');
-      load();
-    } catch (err: unknown) {
-      const m = (err as { response?: { data?: { message?: string | string[] } } })
-        .response?.data?.message;
-      setError(Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ'));
-    }
-  }
 
   async function handleCancel(id: string) {
     if (!confirm('تأكيد إلغاء الموعد؟')) return;
@@ -113,32 +82,9 @@ export default function Appointments() {
         <Link to="/" style={{ color: 'white' }}>الرئيسية</Link>
       </header>
 
-      <main style={{ padding: 24, display: 'grid', gap: 24, gridTemplateColumns: canBook ? '1fr 2fr' : '1fr' }}>
+      <main style={{ padding: 24, display: 'grid', gap: 24, gridTemplateColumns: '1fr' }}>
         {canBook && (
-          <form onSubmit={handleBook} style={{ background: 'white', padding: 20, borderRadius: 12, alignSelf: 'start' }}>
-            <h3 style={{ marginTop: 0 }}>حجز موعد</h3>
-            <label>المريض</label>
-            <select style={input} value={patientId} onChange={(e) => setPatientId(e.target.value)} required>
-              <option value="">اختر مريض</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>{p.mrn} - {p.fullName}</option>
-              ))}
-            </select>
-            <label>الدكتور</label>
-            <select style={input} value={doctorId} onChange={(e) => setDoctorId(e.target.value)} required>
-              <option value="">اختر دكتور</option>
-              {doctors.map((d) => (
-                <option key={d.id} value={d.id}>{d.user?.fullName} - {d.specialization}</option>
-              ))}
-            </select>
-            <label>التاريخ</label>
-            <input style={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-            <label>الوقت</label>
-            <input style={input} type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} required />
-            <button type="submit" style={{ marginTop: 12, width: '100%', padding: 10, background: '#2563eb', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
-              حجز
-            </button>
-          </form>
+          <BookingForm mode="call" onSaved={load} />
         )}
 
         <section style={{ background: 'white', padding: 20, borderRadius: 12 }}>
