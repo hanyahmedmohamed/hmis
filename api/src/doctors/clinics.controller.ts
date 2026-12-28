@@ -77,6 +77,11 @@ export class ClinicsController {
       if (dup.length) throw new BadRequestException('فيه عيادة بنفس الاسم');
     }
     await this.db.query('UPDATE "clinics" SET "name" = COALESCE($2, "name"), "isActive" = COALESCE($3, "isActive") WHERE "id" = $1', [id, name, d.isActive ?? null]);
+    if (name) {
+      await this.db.query(`UPDATE "price_list" s SET "name" = t."name" || ' - ' || $2::text
+        FROM "clinic_services" cs JOIN "visit_types" t ON t."id" = cs."visitTypeId"
+        WHERE cs."serviceId" = s."id" AND cs."clinicId" = $1`, [id, name]);
+    }
     return { ok: true };
   }
 

@@ -4,10 +4,10 @@ import { PricesController } from '../inventory/prices.controller';
 import { syncExtras } from '../inventory/sync-extras';
 import { companyShares } from '../billing/shares';
 
-export async function quoteVisit(db: DataSource, visitClassId: string, companyId: string, doctorId: string) {
-  const [c] = await db.query('SELECT "name", "serviceId", "doctorId", "isActive" FROM "visit_classes" WHERE "id" = $1', [visitClassId]);
-  if (!c || !c.isActive) throw new BadRequestException('تصنيف الكشف مش متاح');
-  if (c.doctorId && c.doctorId !== doctorId) throw new BadRequestException('التصنيف ده خاص بدكتور تاني');
+export async function quoteVisit(db: DataSource, clinicId: string, visitTypeId: string, companyId: string) {
+  const [c] = await db.query(`SELECT t."name", cs."serviceId" FROM "clinic_services" cs JOIN "visit_types" t ON t."id" = cs."visitTypeId"
+    WHERE cs."clinicId" = $1 AND cs."visitTypeId" = $2 AND cs."isActive" AND t."isActive"`, [clinicId, visitTypeId]);
+  if (!c) throw new BadRequestException('نوع الكشف ده مش متاح في العيادة دي');
   const q = await new PricesController(db).quoteBasket([{ serviceId: c.serviceId, qty: 1 }], companyId);
   const unitPrice = q.lines[0].unitPrice;
   const medical = q.feeLines[0];
@@ -19,7 +19,7 @@ export async function quoteVisit(db: DataSource, visitClassId: string, companyId
   const share = await companyShares(db.manager, companyId, '00000000-0000-0000-0000-000000000000', [...lines, ...fees]);
   const patientFee = share ? (Math.round(total * 100) - share.total) / 100 : total;
   return {
-    visitClass: c.name as string,
+    visitType: c.name as string,
     serviceId: c.serviceId as string,
     unitPrice,
     feePct: medical?.pct ?? 0,

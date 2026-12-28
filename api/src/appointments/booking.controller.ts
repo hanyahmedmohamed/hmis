@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -8,7 +8,6 @@ import { Role } from '../users/role.enum';
 import { AppointmentsService } from './appointments.service';
 import { chargeVisit, quoteVisit } from './visit-price';
 
-const TYPES = ['كشف', 'جلسة', 'زيارات متابعة', 'تقييم (اول زيارة)', 'كشف منزلي'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM = /^\d{2}:\d{2}$/;
 
@@ -18,14 +17,13 @@ export class BookingDto {
   @Matches(DATE, { message: 'تاريخ الزيارة مطلوب' }) date: string;
   @IsString() @Matches(/^\d{2}:\d{2}-\d{2}:\d{2}$/, { message: 'الدوام مطلوب' }) shift: string;
   @IsUUID('all', { message: 'الطبيب مطلوب' }) doctorId: string;
-  @IsIn(TYPES, { message: 'نوع الزيارة مطلوب' }) visitType: string;
+  @IsUUID('all', { message: 'نوع الكشف مطلوب' }) visitTypeId: string;
   @IsOptional() @IsUUID() insurerId?: string;
   @IsUUID('all', { message: 'التعاقد مطلوب' }) companyId: string;
   @IsOptional() @IsString() @MaxLength(200) referrer?: string;
   @IsOptional() @IsString() @MaxLength(200) employer?: string;
   @IsOptional() @IsString() @MaxLength(100) cardNo?: string;
   @IsOptional() @Matches(DATE) cardExpiry?: string;
-  @IsUUID('all', { message: 'تصنيف الكشف مطلوب' }) visitClassId: string;
   @IsOptional() @IsNumber() fee?: number; // السيرفر هو اللي بيحسبها
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
   @IsOptional() @Matches(HHMM) time?: string;
@@ -44,7 +42,7 @@ export class BookingController {
   @Get('options')
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
   async options() {
-    const [patients, clinics, schedules, insurers, companies, visitClasses] = await Promise.all([
+    const [patients, clinics, schedules, insurers, companies, clinicServices] = await Promise.all([
       this.db.query('SELECT "id", "mrn" || \' - \' || "fullName" AS "name" FROM "patients" ORDER BY "fullName"'),
       this.db.query('SELECT "id", "name" FROM "clinics" WHERE "isActive" ORDER BY "name"'),
       this.db.query(`SELECT s."clinicId", s."doctorId", s."dayOfWeek", to_char(s."startTime", 'HH24:MI') AS "start", to_char(s."endTime", 'HH24:MI') AS "end",
@@ -53,15 +51,15 @@ export class BookingController {
         WHERE s."clinicId" IS NOT NULL ORDER BY s."startTime"`),
       this.db.query('SELECT "id", "name" FROM "insurers" ORDER BY "name"'),
       this.db.query('SELECT "id", "name" FROM "companies" ORDER BY "isCash" DESC, "name"'),
-      this.db.query('SELECT "id", "name", "doctorId" FROM "visit_classes" WHERE "isActive" ORDER BY "name"'),
+      this.db.query('SELECT cs."clinicId", t."id", t."name" FROM "clinic_services" cs JOIN "visit_types" t ON t."id" = cs."visitTypeId" WHERE cs."isActive" AND t."isActive" ORDER BY t."name"'),
     ]);
-    return { patients, clinics, schedules, insurers, companies, visitClasses, types: TYPES };
+    return { patients, clinics, schedules, insurers, companies, clinicServices };
   }
 
   @Get('price')
   @Roles(Role.Admin, Role.Receptionist, Role.Doctor, Role.Nurse)
-  price(@Query('visitClassId', ParseUUIDPipe) visitClassId: string, @Query('companyId', ParseUUIDPipe) companyId: string, @Query('doctorId', ParseUUIDPipe) doctorId: string) {
-    return quoteVisit(this.db, visitClassId, companyId, doctorId);
+  price(@Query('clinicId', ParseUUIDPipe) clinicId: string, @Query('visitTypeId', ParseUUIDPipe) visitTypeId: string, @Query('companyId', ParseUUIDPipe) companyId: string) {
+    return quoteVisit(this.db, clinicId, visitTypeId, companyId);
   }
 
   // المواعيد المحجوزة للدكتور في يوم معين (بتوقيت القاهرة)
@@ -112,7 +110,7 @@ export class BookingController {
     const [from, to] = d.shift.split('-');
     if (d.time < from || d.time >= to) throw new BadRequestException('الوقت بره الدوام');
     const [{ at }] = await this.db.query(`SELECT ($1::date + $2::time) AT TIME ZONE 'Africa/Cairo' AS "at"`, [d.date, d.time]);
-    await this.appointments.create({ patientId: d.patientId, doctorId: d.doctorId, startsAt: new Date(at).toISOString(), notes: d.notes }, data(d, await quoteVisit(this.db, d.visitClassId, d.companyId, d.doctorId)));
+    await this.appointments.create({ patientId: d.patientId, doctorId: d.doctorId, startsAt: new Date(at).toISOString(), notes: d.notes }, data(d, await quoteVisit(this.db, d.clinicId, d.visitTypeId, d.companyId)));
     return { ok: true };
   }
 
@@ -122,12 +120,12 @@ export class BookingController {
     if (d.date !== today()) throw new BadRequestException('زيارة العيادة بتاريخ النهارده بس، ولو الميعاد بعدين استخدم الحجز');
     if (d.present === undefined) throw new BadRequestException('حدد المريض موجود بالعيادة ولا لأ');
     await this.check(d);
-    const booking = data(d, await quoteVisit(this.db, d.visitClassId, d.companyId, d.doctorId));
+    const booking = data(d, await quoteVisit(this.db, d.clinicId, d.visitTypeId, d.companyId));
     await this.db.transaction(async (m) => {
       const [visit] = await m.query(
       `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "companyId", "assignedDoctorId", "booking")
        VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb) RETURNING "id"`,
-      [d.patientId, d.notes?.trim() || d.visitType, req.user.email, d.clinicId, d.companyId, d.doctorId, JSON.stringify(booking)]);
+      [d.patientId, d.notes?.trim() || booking.visitType, req.user.email, d.clinicId, d.companyId, d.doctorId, JSON.stringify(booking)]);
       // لو المريض لسه موصلش، الكشف بينزل عند تأكيد الوصول
       if (d.present) await chargeVisit(m, visit.id, req.user.email);
     });

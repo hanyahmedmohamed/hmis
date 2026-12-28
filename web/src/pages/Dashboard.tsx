@@ -76,7 +76,7 @@ export default function Dashboard() {
         ['/categories', 'أقسام الخدمات', can('prices.manage')],
         ['/catalog', 'دليل الخدمات', can('prices.manage')],
         ['/prices', 'قوائم الأسعار', can('prices.manage')],
-        ['/visit-classes', 'تصنيفات الكشف', can('prices.manage')],
+        ['/visit-classes', 'كشوفات العيادات وأسعارها', can('prices.manage')],
         ['/companies', 'الشركات', can('prices.manage')],
       ],
     ],

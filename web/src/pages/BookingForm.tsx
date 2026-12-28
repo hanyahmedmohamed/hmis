@@ -4,7 +4,7 @@ import { api } from '../api';
 
 interface Named { id: string; name: string }
 interface Slot { clinicId: string; doctorId: string; dayOfWeek: number; start: string; end: string; doctor: string; slotMinutes: number }
-interface Options { patients: Named[]; clinics: Named[]; schedules: Slot[]; insurers: Named[]; companies: Named[]; types: string[]; visitClasses: (Named & { doctorId: string | null })[] }
+interface Options { patients: Named[]; clinics: Named[]; schedules: Slot[]; insurers: Named[]; companies: Named[]; clinicServices: (Named & { clinicId: string })[] }
 
 export const errMsg = (err: unknown) => {
   const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -16,7 +16,7 @@ const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 const empty = () => ({
-  patientId: '', clinicId: '', date: today(), shift: '', referrer: '', doctorId: '', visitClassId: '', visitType: '', time: '', present: '',
+  patientId: '', clinicId: '', date: today(), shift: '', referrer: '', doctorId: '', visitTypeId: '', time: '', present: '',
   insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', notes: '',
 });
 type Values = ReturnType<typeof empty>;
@@ -26,7 +26,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'; onSaved: () => void }) {
-  const [opt, setOpt] = useState<Options>({ patients: [], clinics: [], schedules: [], insurers: [], companies: [], types: [], visitClasses: [] });
+  const [opt, setOpt] = useState<Options>({ patients: [], clinics: [], schedules: [], insurers: [], companies: [], clinicServices: [] });
   const [price, setPrice] = useState<{ fee: number; patientFee: number } | null>(null);
   const [v, setV] = useState<Values>(empty);
   const [taken, setTaken] = useState<string[]>([]);
@@ -42,21 +42,22 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
 
   useEffect(() => {
     setPrice(null);
-    if (!v.visitClassId || !v.companyId || !v.doctorId) return;
+    if (!v.clinicId || !v.visitTypeId || !v.companyId) return;
     let stale = false;
-    api.get('/booking/price', { params: { visitClassId: v.visitClassId, companyId: v.companyId, doctorId: v.doctorId } })
+    api.get('/booking/price', { params: { clinicId: v.clinicId, visitTypeId: v.visitTypeId, companyId: v.companyId } })
       .then((r) => { if (!stale) { setPrice(r.data); setMsg(''); } })
       .catch((e) => { if (!stale) setMsg(errMsg(e)); });
     return () => { stale = true; };
-  }, [v.visitClassId, v.companyId, v.doctorId]);
+  }, [v.clinicId, v.visitTypeId, v.companyId]);
 
   const set = (k: keyof Values, value: string) => setV((old) => ({
     ...old,
     [k]: value,
     // تغيير العيادة أو التاريخ بيمسح اللي مبني عليهم
-    ...(k === 'clinicId' || k === 'date' ? { shift: '', doctorId: '', visitClassId: '', time: '' } : {}),
-    ...(k === 'shift' ? { doctorId: '', visitClassId: '', time: '' } : {}),
-    ...(k === 'doctorId' ? { visitClassId: '', time: '' } : {}),
+    ...(k === 'clinicId' || k === 'date' ? { shift: '', doctorId: '', time: '' } : {}),
+    ...(k === 'clinicId' ? { visitTypeId: '' } : {}),
+    ...(k === 'shift' ? { doctorId: '', time: '' } : {}),
+    ...(k === 'doctorId' ? { time: '' } : {}),
   }));
 
   const day = v.date ? new Date(`${v.date}T12:00:00`).getDay() : -1;
@@ -70,9 +71,7 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
       if (!taken.includes(toTime(m))) times.push(toTime(m));
     }
   }
-  // تصنيف الدكتور الخاص بياخد مكان العام اللي بنفس الاسم
-  const own = opt.visitClasses.filter((c) => c.doctorId === v.doctorId);
-  const classes = v.doctorId ? [...own, ...opt.visitClasses.filter((c) => !c.doctorId && !own.some((o) => o.name === c.name))] : [];
+  const types = opt.clinicServices.filter((c) => c.clinicId === v.clinicId);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -114,8 +113,7 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
         {select('shift', 'الدوام *', shifts.map((s) => [s, s.replace('-', ' إلى ')]))}
         {input('referrer', 'اسم الطبيب المحول')}
         {select('doctorId', 'الطبيب *', doctors.map((d) => [d.doctorId, d.doctor]))}
-        {select('visitClassId', 'تصنيف الكشف *', named(classes))}
-        {select('visitType', 'نوع الزيارة *', opt.types.map((t) => [t, t]))}
+        {select('visitTypeId', 'نوع الكشف *', named(types))}
         {call
           ? select('time', 'الوقت *', times.map((t) => [t, t]))
           : select('present', 'التوفر *', [['yes', 'المريض موجود بالعيادة'], ['no', 'المريض غير موجود بالعيادة']])}

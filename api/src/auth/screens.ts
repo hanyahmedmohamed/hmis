@@ -266,9 +266,9 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/booking/options', ['screen.appointments', 'screen.visits']],
   ['GET', '/booking/taken', ['screen.appointments']],
   ['GET', '/booking/price', ['screen.appointments', 'screen.visits']],
-  ['GET', '/visit-classes', ['screen.visit-classes']],
-  ['POST', '/visit-classes', ['screen.visit-classes']],
-  ['PATCH', '/visit-classes/:x', ['screen.visit-classes']],
+  ['GET', '/clinic-services', ['screen.visit-classes']],
+  ['PATCH', '/clinic-services/:x', ['screen.visit-classes']],
+
   ['GET', '/booking/arrivals', ['screen.visits']],
   ['POST', '/booking/appointment', ['screen.appointments']],
   ['POST', '/booking/visit', ['screen.visits']],
