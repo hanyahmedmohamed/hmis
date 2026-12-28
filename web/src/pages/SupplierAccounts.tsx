@@ -6,6 +6,8 @@ interface Sup { id: string; name: string; invoiced: string; paid: string; balanc
 interface Inv { id: string; invoiceNo: string; invoiceDate: string; total: string; paid: string }
 interface Pay { id: string; amount: string; byUser: string; note: string | null; createdAt: string; invoiceNo: string | null }
 
+interface Old { id: string; date: string; item: string; total: string }
+
 const errMsg = (err: unknown) => {
   const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
   return Array.isArray(m) ? m.join(' - ') : (m ?? 'حصل خطأ');
@@ -16,6 +18,7 @@ export default function SupplierAccounts() {
   const [sel, setSel] = useState<Sup | null>(null);
   const [invs, setInvs] = useState<Inv[]>([]);
   const [pays, setPays] = useState<Pay[]>([]);
+  const [olds, setOlds] = useState<Old[]>([]);
   const [receiptId, setReceiptId] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -23,7 +26,7 @@ export default function SupplierAccounts() {
 
   const loadSups = () => api.get('/supplier-accounts').then((r) => setSups(r.data)).catch((e) => setMsg(errMsg(e)));
   const loadStatement = (id: string) =>
-    api.get(`/supplier-accounts/${id}/statement`).then((r) => { setInvs(r.data.invoices); setPays(r.data.payments); }).catch((e) => setMsg(errMsg(e)));
+    api.get(`/supplier-accounts/${id}/statement`).then((r) => { setInvs(r.data.invoices); setPays(r.data.payments); setOlds(r.data.oldOrders); }).catch((e) => setMsg(errMsg(e)));
   useEffect(() => { loadSups(); }, []);
 
   function open(s: Sup) { setSel(s); setReceiptId(''); setAmount(''); setNote(''); loadStatement(s.id); }
@@ -75,6 +78,18 @@ export default function SupplierAccounts() {
               ))}
             </tbody>
           </table>
+
+          {olds.length > 0 && (
+            <>
+              <h4>أوامر الشراء السابقة المستلمة (السداد دفعة عامة)</h4>
+              <table style={{ width: '100%', textAlign: 'right' }}>
+                <thead><tr><th>التاريخ</th><th>الصنف</th><th>الإجمالي</th></tr></thead>
+                <tbody>
+                  {olds.map((o) => <tr key={o.id}><td>{o.date}</td><td>{o.item}</td><td>{o.total}</td></tr>)}
+                </tbody>
+              </table>
+            </>
+          )}
 
           <h4>دفعة جديدة</h4>
           <select value={receiptId} onChange={(e) => setReceiptId(e.target.value)}>

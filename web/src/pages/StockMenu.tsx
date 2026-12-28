@@ -16,6 +16,7 @@ export default function StockMenu() {
         ['/items', 'الأصناف والتصنيفات وإضافة رصيد', admin || can('inventory.manage')],
         ['/adjustments', 'التسويات والجرد'],
         ['/stock-reports', 'تقارير المخازن'],
+        ['/inventory', 'سجل حركات المخزن السابقة', admin || can('inventory.manage')],
       ],
     ],
     [
@@ -40,6 +41,7 @@ export default function StockMenu() {
         ['/goods-voucher', 'إذن إضافة خارجي'],
         ['/suppliers', 'الموردين', admin || can('inventory.manage')],
         ['/returns', 'الارتجاع'],
+        ['/purchases', 'أوامر الشراء السابقة (اعتماد واستلام المفتوح)', admin || can('inventory.manage') || can('purchase.approve')],
         ['/consignments', 'استلام ومرتجعات الأمانات'],
         ['/suggested-purchases', 'طلبات شراء مقترحة'],
         ['/pricing-tiers', 'شرائح تسعير المستلزمات', admin || can('accounts.manage') || can('inventory.manage')],

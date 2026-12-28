@@ -50,7 +50,14 @@ export class SupplierAccountsController {
        WHERE p."supplierId" = $1 ORDER BY p."createdAt" DESC LIMIT 100`,
       [id],
     );
-    return { invoices, payments };
+    const oldOrders = await this.db.query(
+      `SELECT o."id", to_char(o."createdAt", 'YYYY-MM-DD') AS "date", COALESCE(i."name", d."name") AS "item",
+         round(o."qty" * o."unitCost", 2) AS "total"
+       FROM "inv_orders" o LEFT JOIN "inv_items" i ON i."id" = o."itemId" LEFT JOIN "drugs" d ON d."id" = o."drugId"
+       WHERE o."supplierId" = $1 AND o."status" = 'received' ORDER BY o."createdAt" DESC`,
+      [id],
+    );
+    return { invoices, payments, oldOrders };
   }
 
   @Post('payments')
