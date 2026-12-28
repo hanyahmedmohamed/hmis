@@ -42,6 +42,33 @@ export default function CompanyCopay({ companyId }: { companyId: string }) {
     }
   }
 
+  const [filter, setFilter] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, { type: string; value: string }>>({});
+  useEffect(() => { setDrafts({}); setFilter(''); }, [companyId]);
+
+  const shown = opt.services.filter((s) => `${s.category} ${s.name}`.includes(filter.trim()));
+  const draft = (id: string) => {
+    const r = rules.find((x) => x.serviceId === id);
+    return drafts[id] ?? { type: r?.type ?? '', value: r?.value != null ? String(Number(r.value)) : '' };
+  };
+  async function saveService(id: string) {
+    const d = draft(id);
+    const old = rules.find((x) => x.serviceId === id);
+    setError('');
+    try {
+      if (!d.type) {
+        if (old) await api.delete(`/copay-rules/${old.id}`);
+      } else {
+        if (d.value === '') { setError('اكتب قيمة التحمّل'); return; }
+        await api.put('/copay-rules', { companyId, serviceId: id, type: d.type, value: Number(d.value) });
+      }
+      await load();
+      setDrafts(({ [id]: _, ...rest }) => rest);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   const isCredit = opt.companies.some((c) => c.id === companyId);
 
   return (
@@ -72,6 +99,30 @@ export default function CompanyCopay({ companyId }: { companyId: string }) {
                   <td><button onClick={() => api.delete(`/copay-rules/${r.id}`).then(() => load()).catch((e) => setError(errorText(e)))}>حذف</button></td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+          <h4>تحمّل كل خدمة</h4>
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="ابحث باسم الخدمة أو القسم" style={{ width: 260 }} />
+          {shown.length > 100 && <p>ظاهر أول 100 من {shown.length} خدمة، استخدم البحث.</p>}
+          <table style={{ width: '100%', marginTop: 8, textAlign: 'right' }}>
+            <thead><tr><th>القسم</th><th>الخدمة</th><th>نوع التحمّل</th><th>القيمة</th><th /></tr></thead>
+            <tbody>
+              {shown.slice(0, 100).map((s) => {
+                const d = draft(s.id);
+                return (
+                  <tr key={s.id}>
+                    <td>{s.category}</td>
+                    <td>{s.name}</td>
+                    <td>
+                      <select value={d.type} onChange={(e) => setDrafts({ ...drafts, [s.id]: { ...d, type: e.target.value } })}>
+                        <option value="">حسب القسم أو العقد</option><option value="pct">نسبة %</option><option value="amount">مبلغ</option>
+                      </select>
+                    </td>
+                    <td><input type="number" min={0} step="0.01" value={d.value} disabled={!d.type} style={{ width: 90 }} onChange={(e) => setDrafts({ ...drafts, [s.id]: { ...d, value: e.target.value } })} /></td>
+                    <td><button type="button" disabled={!drafts[s.id]} onClick={() => saveService(s.id)}>حفظ</button></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </>

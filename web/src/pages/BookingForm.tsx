@@ -17,7 +17,7 @@ const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${
 
 const empty = () => ({
   patientId: '', clinicId: '', date: today(), shift: '', referrer: '', doctorId: '', visitClassId: '', visitType: '', time: '', present: '',
-  insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', patientPct: '100', notes: '',
+  insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', notes: '',
 });
 type Values = ReturnType<typeof empty>;
 
@@ -27,7 +27,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'; onSaved: () => void }) {
   const [opt, setOpt] = useState<Options>({ patients: [], clinics: [], schedules: [], insurers: [], companies: [], types: [], visitClasses: [] });
-  const [fee, setFee] = useState<number | null>(null);
+  const [price, setPrice] = useState<{ fee: number; patientFee: number } | null>(null);
   const [v, setV] = useState<Values>(empty);
   const [taken, setTaken] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
@@ -41,11 +41,11 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
   }, [call, v.doctorId, v.date]);
 
   useEffect(() => {
-    setFee(null);
+    setPrice(null);
     if (!v.visitClassId || !v.companyId || !v.doctorId) return;
     let stale = false;
     api.get('/booking/price', { params: { visitClassId: v.visitClassId, companyId: v.companyId, doctorId: v.doctorId } })
-      .then((r) => { if (!stale) { setFee(r.data.fee); setMsg(''); } })
+      .then((r) => { if (!stale) { setPrice(r.data); setMsg(''); } })
       .catch((e) => { if (!stale) setMsg(errMsg(e)); });
     return () => { stale = true; };
   }, [v.visitClassId, v.companyId, v.doctorId]);
@@ -73,13 +73,12 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
   // تصنيف الدكتور الخاص بياخد مكان العام اللي بنفس الاسم
   const own = opt.visitClasses.filter((c) => c.doctorId === v.doctorId);
   const classes = v.doctorId ? [...own, ...opt.visitClasses.filter((c) => !c.doctorId && !own.some((o) => o.name === c.name))] : [];
-  const patientFee = ((fee ?? 0) * Number(v.patientPct)) / 100;
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setMsg('');
     setSaving(true);
-    const body: Record<string, unknown> = { ...v, patientPct: Number(v.patientPct) };
+    const body: Record<string, unknown> = { ...v };
     delete body.fee;
     Object.keys(body).forEach((k) => { if (body[k] === '' || body[k] === 'none') delete body[k]; });
     if (call) delete body.present;
@@ -125,14 +124,13 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
         {input('employer', 'الشركة')}
         {!call && input('cardNo', 'رقم بطاقة التأمين')}
         {!call && input('cardExpiry', 'تاريخ انتهاء بطاقة التأمين', { type: 'date' })}
-        <Field label="رسوم الزيارة (جنيه مصري)"><input value={fee === null ? '' : fee.toFixed(2)} readOnly /></Field>
-        {input('patientPct', 'حصة المريض (%)', { type: 'number', min: 0, max: 100, step: '0.01', required: true })}
-        <Field label="رسوم المريض (جنيه مصري)"><input value={patientFee.toFixed(2)} readOnly /></Field>
+        <Field label="رسوم الزيارة (جنيه مصري)"><input value={price ? price.fee.toFixed(2) : ''} readOnly /></Field>
+        <Field label="رسوم المريض (جنيه مصري)"><input value={price ? price.patientFee.toFixed(2) : ''} readOnly /></Field>
         <div style={{ gridColumn: '1 / -1' }}>{input('notes', 'الملاحظات')}</div>
       </div>
       {v.clinicId && v.date && shifts.length === 0 && <p>مفيش دكاترة في جدول العيادة دي في اليوم ده.</p>}
       {msg && <p style={{ color: msg.startsWith('تم') ? '#15803d' : '#b91c1c' }}>{msg}</p>}
-      <button disabled={saving || fee === null} style={{ marginTop: 12 }}>{call ? 'حجز' : 'تسجيل الزيارة'}</button>
+      <button disabled={saving || price === null} style={{ marginTop: 12 }}>{call ? 'حجز' : 'تسجيل الزيارة'}</button>
     </form>
   );
 }

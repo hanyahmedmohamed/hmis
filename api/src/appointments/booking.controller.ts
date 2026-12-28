@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -27,7 +27,6 @@ export class BookingDto {
   @IsOptional() @Matches(DATE) cardExpiry?: string;
   @IsUUID('all', { message: 'تصنيف الكشف مطلوب' }) visitClassId: string;
   @IsOptional() @IsNumber() fee?: number; // السيرفر هو اللي بيحسبها
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) patientPct: number;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
   @IsOptional() @Matches(HHMM) time?: string;
   @IsOptional() @IsBoolean() present?: boolean;
@@ -35,7 +34,7 @@ export class BookingDto {
 type U = { user: { email: string } };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
-const data = (d: BookingDto, q: Awaited<ReturnType<typeof quoteVisit>>) => ({ ...d, ...q, patientFee: Math.round(q.fee * d.patientPct) / 100 });
+const data = (d: BookingDto, q: Awaited<ReturnType<typeof quoteVisit>>) => ({ ...d, ...q });
 
 @Controller('booking')
 @UseGuards(AuthGuard('jwt'), RolesGuard)

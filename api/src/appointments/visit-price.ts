@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { PricesController } from '../inventory/prices.controller';
 import { syncExtras } from '../inventory/sync-extras';
+import { companyShares } from '../billing/shares';
 
 export async function quoteVisit(db: DataSource, visitClassId: string, companyId: string, doctorId: string) {
   const [c] = await db.query('SELECT "name", "serviceId", "doctorId", "isActive" FROM "visit_classes" WHERE "id" = $1', [visitClassId]);
@@ -10,12 +11,20 @@ export async function quoteVisit(db: DataSource, visitClassId: string, companyId
   const q = await new PricesController(db).quoteBasket([{ serviceId: c.serviceId, qty: 1 }], companyId);
   const unitPrice = q.lines[0].unitPrice;
   const medical = q.feeLines[0];
+  const total = Math.round((unitPrice + (medical?.amount ?? 0)) * 100) / 100;
+  // نفس حساب الفاتورة: الكاش بيدفع الكل، والآجل حسب تحمّل العقد
+  const [s] = await db.query('SELECT "category" FROM "price_list" WHERE "id" = $1', [c.serviceId]);
+  const lines = [{ key: 'v', quantity: 1, unitCents: Math.round(unitPrice * 100), category: s.category, serviceId: c.serviceId }];
+  const fees = medical ? [{ feeOf: 'v', quantity: 1, unitCents: Math.round(medical.amount * 100), category: s.category }] : [];
+  const share = await companyShares(db.manager, companyId, '00000000-0000-0000-0000-000000000000', [...lines, ...fees]);
+  const patientFee = share ? (Math.round(total * 100) - share.total) / 100 : total;
   return {
     visitClass: c.name as string,
     serviceId: c.serviceId as string,
     unitPrice,
     feePct: medical?.pct ?? 0,
-    fee: Math.round((unitPrice + (medical?.amount ?? 0)) * 100) / 100,
+    fee: total,
+    patientFee,
   };
 }
 
