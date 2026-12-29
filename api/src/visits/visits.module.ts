@@ -98,9 +98,9 @@ export class VisitsController {
 
       const complaint = d.complaint?.trim() || appt.notes || 'كشف بموعد مسبق';
       const [visit] = await m.query(
-        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "assignedDoctorId", "booking", "companyId") VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::uuid, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1))) RETURNING "id"`,
+        `INSERT INTO "visits" ("patientId", "type", "complaint", "createdBy", "clinicId", "appointmentId", "assignedDoctorId", "booking", "companyId", "copayPct") VALUES ($1, 'clinic', $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::uuid, (SELECT COALESCE("companyId", (SELECT "id" FROM "companies" WHERE "isCash" LIMIT 1)) FROM "patients" WHERE "id" = $1)), $9) RETURNING "id"`,
         [appt.patientId, complaint, req.user.email, appt.booking?.clinicId ?? slot?.clinicId ?? null, id, appt.doctorId,
-          appt.booking ? JSON.stringify({ ...appt.booking, present: true }) : null, appt.booking?.companyId ?? null],
+          appt.booking ? JSON.stringify({ ...appt.booking, present: true }) : null, appt.booking?.companyId ?? null, appt.booking?.copayPct ?? null],
       );
       await chargeVisit(m, visit.id, req.user.email);
       await m.query('UPDATE "appointments" SET "status" = \'completed\' WHERE "id" = $1', [id]);

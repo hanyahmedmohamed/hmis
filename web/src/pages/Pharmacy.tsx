@@ -55,7 +55,6 @@ export default function Pharmacy() {
 
   const [drugName, setDrugName] = useState('');
   const [batchDrug, setBatchDrug] = useState('');
-  const [batchNo, setBatchNo] = useState('');
   const [batchQty, setBatchQty] = useState(1);
   const [batchExp, setBatchExp] = useState('');
 
@@ -111,8 +110,7 @@ export default function Pharmacy() {
   function addBatch(e: FormEvent) {
     e.preventDefault();
     run(async () => {
-      await api.post('/drug-batches', { drugId: batchDrug, batchNumber: batchNo, quantity: batchQty, expiryDate: batchExp });
-      setBatchNo('');
+      await api.post('/drug-batches', { drugId: batchDrug, quantity: batchQty, expiryDate: batchExp });
     }, 'تم إضافة الدفعة');
   }
 
@@ -145,7 +143,6 @@ export default function Pharmacy() {
                   <option value="">اختر دواء</option>
                   {stock.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-                <input style={{ ...input, marginTop: 6 }} placeholder="رقم الدفعة" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} required />
                 <input style={{ ...input, marginTop: 6 }} type="number" min={1} value={batchQty} onChange={(e) => setBatchQty(Number(e.target.value))} required />
                 <label>تاريخ الصلاحية</label>
                 <input style={input} type="date" value={batchExp} onChange={(e) => setBatchExp(e.target.value)} required />

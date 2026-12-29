@@ -77,7 +77,7 @@ export class PurchasesController {
       if (!rows.length) throw new BadRequestException('لازم الأمر يتعتمد الأول');
       const o = rows[0];
       if (o.drugId) {
-        if (!d.batchNumber || !d.expiryDate) throw new BadRequestException('اكتب رقم الدفعة وتاريخ الصلاحية');
+        if (!d.expiryDate) throw new BadRequestException('اكتب تاريخ الصلاحية');
         if (d.expiryDate <= new Date().toISOString().slice(0, 10)) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
         const [item] = await m.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [o.drugId]);
         const [store] = await m.query(`SELECT "id" FROM "stores" WHERE "kind" = 'pharmacy' AND "isActive" LIMIT 1`);

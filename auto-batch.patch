@@ -1,0 +1,197 @@
+diff --git a/api/src/inventory/purchase-orders.controller.ts b/api/src/inventory/purchase-orders.controller.ts
+index d0e8be8..416fd73 100644
+--- a/api/src/inventory/purchase-orders.controller.ts
++++ b/api/src/inventory/purchase-orders.controller.ts
+@@ -149,7 +149,8 @@ export class PurchaseOrdersController {
+       for (const l of lines) {
+         const cost = edits.get(l.id) ?? Number(l.unitCost);
+         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
+-        await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, batchNumber: l.batchNumber, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
++        const batch = await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
++        await m.query('UPDATE "goods_receipt_lines" SET "batchNumber" = $2 WHERE "id" = $1', [l.id, batch]);
+         // سعر البيع المكتوب في إذن الإضافة له الأولوية على الشرائح
+         const price = l.salePrice !== null ? Number(l.salePrice) : await this.priceFor(m, cost);
+         if (price !== null) await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);
+diff --git a/api/src/inventory/purchases.controller.ts b/api/src/inventory/purchases.controller.ts
+index 46e8720..6e65417 100644
+--- a/api/src/inventory/purchases.controller.ts
++++ b/api/src/inventory/purchases.controller.ts
+@@ -77,7 +77,7 @@ export class PurchasesController {
+       if (!rows.length) throw new BadRequestException('لازم الأمر يتعتمد الأول');
+       const o = rows[0];
+       if (o.drugId) {
+-        if (!d.batchNumber || !d.expiryDate) throw new BadRequestException('اكتب رقم الدفعة وتاريخ الصلاحية');
++        if (!d.expiryDate) throw new BadRequestException('اكتب تاريخ الصلاحية');
+         if (d.expiryDate <= new Date().toISOString().slice(0, 10)) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
+         const [item] = await m.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [o.drugId]);
+         const [store] = await m.query(`SELECT "id" FROM "stores" WHERE "kind" = 'pharmacy' AND "isActive" LIMIT 1`);
+diff --git a/api/src/inventory/stock.service.ts b/api/src/inventory/stock.service.ts
+index 147d9c3..1fb456c 100644
+--- a/api/src/inventory/stock.service.ts
++++ b/api/src/inventory/stock.service.ts
+@@ -33,10 +33,15 @@ export class StockService {
+     if (!r.length) throw new ForbiddenException('مفيش صلاحية على المخزن ده');
+   }
+ 
+-  // لازم تتنادى جوه transaction
++  // لازم تتنادى جوه transaction. بترجع رقم التشغيلة اللي الحركة اتسجلت عليها
+   async move(m: EntityManager, l: MoveLine) {
+     if (!Number.isInteger(l.qty) || l.qty === 0) throw new BadRequestException('الكمية غلط');
+-    const batch = l.batchNumber ?? '';
++    let batch = l.batchNumber ?? '';
++    // كل إضافة جديدة ليها تشغيلة لوحدها، عشان تاريخ صلاحيتها ميتلخبطش مع القديم
++    if (l.qty > 0 && (l.type === 'receipt' || (l.type === 'adjust' && l.refType === 'stock_adjustment' && !batch))) {
++      const [seq] = await m.query(`SELECT nextval('stock_batch_seq') AS "n"`);
++      batch = `B-${String(seq.n).padStart(6, '0')}`;
++    }
+     if (l.type === 'receipt' && !l.expiryDate) {
+       const [it] = await m.query('SELECT "name", "hasExpiry" FROM "inv_items" WHERE "id" = $1', [l.itemId]);
+       if (it?.hasExpiry) throw new BadRequestException(`الصنف "${it.name}" لازم له تاريخ انتهاء صلاحية`);
+@@ -71,6 +76,7 @@ export class StockService {
+       'INSERT INTO "stock_movements" ("storeId", "itemId", "batchNumber", "expiryDate", "type", "qty", "unitCost", "refType", "refId", "note", "byUser") VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9::uuid, $10, $11)',
+       [l.storeId, l.itemId, batch, l.expiryDate ?? null, l.type, l.qty, l.unitCost ?? null, l.refType ?? null, l.refId ?? null, l.note ?? null, l.byUser],
+     );
++    return batch;
+   }
+ 
+   // رسالة توضح الرصيد فين: المتاح في المخزن ده، والمنتهي، والموجود في مخازن تانية
+diff --git a/api/src/migrations/1803600000000-AddStockBatchSeq.ts b/api/src/migrations/1803600000000-AddStockBatchSeq.ts
+new file mode 100644
+index 0000000..7ee9e03
+--- /dev/null
++++ b/api/src/migrations/1803600000000-AddStockBatchSeq.ts
+@@ -0,0 +1,11 @@
++import { MigrationInterface, QueryRunner } from 'typeorm';
++
++// رقم تشغيلة تلقائي لكل إضافة رصيد
++export class AddStockBatchSeq1803600000000 implements MigrationInterface {
++  async up(q: QueryRunner): Promise<void> {
++    await q.query('CREATE SEQUENCE IF NOT EXISTS "stock_batch_seq" START 1');
++  }
++  async down(q: QueryRunner): Promise<void> {
++    await q.query('DROP SEQUENCE IF EXISTS "stock_batch_seq"');
++  }
++}
+diff --git a/api/src/pharmacy/dto/add-batch.dto.ts b/api/src/pharmacy/dto/add-batch.dto.ts
+index 670e053..2fdc13f 100644
+--- a/api/src/pharmacy/dto/add-batch.dto.ts
++++ b/api/src/pharmacy/dto/add-batch.dto.ts
+@@ -1,12 +1,13 @@
+-import { IsDateString, IsInt, IsString, IsUUID, Min, MinLength } from 'class-validator';
++import { IsDateString, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
+ 
+ export class AddBatchDto {
+   @IsUUID()
+   drugId: string;
+ 
++  @IsOptional()
+   @IsString()
+   @MinLength(1)
+-  batchNumber: string;
++  batchNumber?: string;
+ 
+   @IsInt()
+   @Min(1)
+diff --git a/web/src/pages/Consignments.tsx b/web/src/pages/Consignments.tsx
+index a0b7cd1..f625e17 100644
+--- a/web/src/pages/Consignments.tsx
++++ b/web/src/pages/Consignments.tsx
+@@ -39,7 +39,6 @@ export default function Consignments() {
+         {input('docNo', 'رقم الإذن')}
+         {input('qty', 'الكمية', 'number')}
+         {input('unitCost', 'سعر الوحدة', 'number')}
+-        {input('batchNumber', 'التشغيلة')}
+         {input('expiryDate', 'الصلاحية', 'date')}
+         <button disabled={!f.supplierId || !f.storeId || !f.itemId || !f.docNo || !f.qty || !f.unitCost}
+           onClick={() => send('/consignments', { ...f, qty: Number(f.qty), unitCost: Number(f.unitCost), batchNumber: f.batchNumber || undefined, expiryDate: f.expiryDate || undefined }, () => setF(empty))}>استلام</button>
+diff --git a/web/src/pages/GoodsVoucher.tsx b/web/src/pages/GoodsVoucher.tsx
+index 851909f..de1cb77 100644
+--- a/web/src/pages/GoodsVoucher.tsx
++++ b/web/src/pages/GoodsVoucher.tsx
+@@ -144,7 +144,6 @@ export default function GoodsVoucher() {
+               }}><option value="small">{l?.unit ?? 'الصغرى'}</option>{l?.bigUnit && <option value="big">{l.bigUnit} (= {l.factor})</option>}</select>)}
+               {text('expiryDate', `تاريخ إنتهاء الصلاحية${l?.hasExpiry ? ' *' : ''}`, { type: 'date', required: l?.hasExpiry })}
+               {text('qty', 'الكمية *', { type: 'number', min: 1, step: 1, required: true })}
+-              {text('batchNumber', 'التشغيلة')}
+               {choose('costType', 'Cost Type', [['unit', 'تكلفة الوحدة'], ['total', 'إجمالي التكلفة']])}
+               {text('unitCost', r.costType === 'total' ? 'إجمالي التكلفة *' : 'تكلفة الوحدة *', { type: 'number', min: 0, step: '0.01', required: true })}
+               {choose('taxType', 'Tax Type', [['value', 'قيمة'], ['percent', 'نسبة %']])}
+diff --git a/web/src/pages/Items.tsx b/web/src/pages/Items.tsx
+index 229423a..e4a9d0f 100644
+--- a/web/src/pages/Items.tsx
++++ b/web/src/pages/Items.tsx
+@@ -140,7 +140,6 @@ export default function Items() {
+         <select name="itemId" required><option value="">الصنف</option>{active.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
+         <input name="qty" type="number" min={1} placeholder="الكمية" required />
+         <input name="unitCost" type="number" min={0} step="0.01" placeholder="التكلفة" required />
+-        <input name="batchNumber" placeholder="رقم الدفعة" />
+         <input name="expiryDate" type="date" />
+         <button>إضافة الرصيد</button>
+       </form>
+diff --git a/web/src/pages/Pharmacy.tsx b/web/src/pages/Pharmacy.tsx
+index 041bbad..ae953d5 100644
+--- a/web/src/pages/Pharmacy.tsx
++++ b/web/src/pages/Pharmacy.tsx
+@@ -55,7 +55,6 @@ export default function Pharmacy() {
+ 
+   const [drugName, setDrugName] = useState('');
+   const [batchDrug, setBatchDrug] = useState('');
+-  const [batchNo, setBatchNo] = useState('');
+   const [batchQty, setBatchQty] = useState(1);
+   const [batchExp, setBatchExp] = useState('');
+ 
+@@ -111,8 +110,7 @@ export default function Pharmacy() {
+   function addBatch(e: FormEvent) {
+     e.preventDefault();
+     run(async () => {
+-      await api.post('/drug-batches', { drugId: batchDrug, batchNumber: batchNo, quantity: batchQty, expiryDate: batchExp });
+-      setBatchNo('');
++      await api.post('/drug-batches', { drugId: batchDrug, quantity: batchQty, expiryDate: batchExp });
+     }, 'تم إضافة الدفعة');
+   }
+ 
+@@ -145,7 +143,6 @@ export default function Pharmacy() {
+                   <option value="">اختر دواء</option>
+                   {stock.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                 </select>
+-                <input style={{ ...input, marginTop: 6 }} placeholder="رقم الدفعة" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} required />
+                 <input style={{ ...input, marginTop: 6 }} type="number" min={1} value={batchQty} onChange={(e) => setBatchQty(Number(e.target.value))} required />
+                 <label>تاريخ الصلاحية</label>
+                 <input style={input} type="date" value={batchExp} onChange={(e) => setBatchExp(e.target.value)} required />
+diff --git a/web/src/pages/PurchaseOrders.tsx b/web/src/pages/PurchaseOrders.tsx
+index 1553f91..77de3fa 100644
+--- a/web/src/pages/PurchaseOrders.tsx
++++ b/web/src/pages/PurchaseOrders.tsx
+@@ -122,7 +122,7 @@ export default function PurchaseOrders() {
+               }}>إغلاق الأمر</button>
+             )}
+             <table style={{ width: '100%', textAlign: 'right', marginTop: 6 }}>
+-              <thead><tr><th>الصنف</th><th>المطلوب</th><th>السعر</th><th>المستلم</th>{canRecv && <><th>استلم الآن</th><th>الدفعة</th><th>الصلاحية</th></>}</tr></thead>
++              <thead><tr><th>الصنف</th><th>المطلوب</th><th>السعر</th><th>المستلم</th>{canRecv && <><th>استلم الآن</th><th>الصلاحية</th></>}</tr></thead>
+               <tbody>
+                 {(o.lines ?? []).map((l) => (
+                   <tr key={l.id}>
+@@ -130,7 +130,6 @@ export default function PurchaseOrders() {
+                     {canRecv && (
+                       <>
+                         <td>{l.qty > l.receivedQty && <input type="number" min={0} max={l.qty - l.receivedQty} style={{ width: 70 }} value={x.rows[l.id]?.qty ?? ''} onChange={(e) => patchRow(o, l.id, { qty: e.target.value })} />}</td>
+-                        <td><input style={{ width: 90 }} value={x.rows[l.id]?.batch ?? ''} onChange={(e) => patchRow(o, l.id, { batch: e.target.value })} /></td>
+                         <td><input type="date" value={x.rows[l.id]?.expiry ?? ''} onChange={(e) => patchRow(o, l.id, { expiry: e.target.value })} /></td>
+                       </>
+                     )}
+diff --git a/web/src/pages/Purchases.tsx b/web/src/pages/Purchases.tsx
+index f9778d9..19f68b1 100644
+--- a/web/src/pages/Purchases.tsx
++++ b/web/src/pages/Purchases.tsx
+@@ -29,11 +29,8 @@ export default function Purchases() {
+   function receive(o: Order) {
+     const body: Record<string, string | number> = {};
+     if (o.drugId) {
+-      const batchNumber = prompt('رقم الدفعة');
+-      if (!batchNumber) return;
+       const expiryDate = prompt('تاريخ الصلاحية (YYYY-MM-DD)');
+       if (!expiryDate) return;
+-      body.batchNumber = batchNumber;
+       body.expiryDate = expiryDate;
+     }
+     const price = prompt('سعر البيع للوحدة');

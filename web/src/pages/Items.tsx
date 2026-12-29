@@ -140,7 +140,6 @@ export default function Items() {
         <select name="itemId" required><option value="">الصنف</option>{active.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         <input name="qty" type="number" min={1} placeholder="الكمية" required />
         <input name="unitCost" type="number" min={0} step="0.01" placeholder="التكلفة" required />
-        <input name="batchNumber" placeholder="رقم الدفعة" />
         <input name="expiryDate" type="date" />
         <button>إضافة الرصيد</button>
       </form>

@@ -149,7 +149,8 @@ export class PurchaseOrdersController {
       for (const l of lines) {
         const cost = edits.get(l.id) ?? Number(l.unitCost);
         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
-        await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, batchNumber: l.batchNumber, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
+        const batch = await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
+        await m.query('UPDATE "goods_receipt_lines" SET "batchNumber" = $2 WHERE "id" = $1', [l.id, batch]);
         // سعر البيع المكتوب في إذن الإضافة له الأولوية على الشرائح
         const price = l.salePrice !== null ? Number(l.salePrice) : await this.priceFor(m, cost);
         if (price !== null) await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);

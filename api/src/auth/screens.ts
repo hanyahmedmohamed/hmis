@@ -23,6 +23,7 @@ export const SCREEN_PERMISSIONS: string[] = [
   'screen.doctor-leaves',
   'screen.stay-reservations',
   'screen.discounts',
+  'screen.edit-copay',
   'screen.approvals',
   'screen.clear-nursing',
   'screen.clear-pharmacy',
@@ -269,6 +270,7 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/clinic-services', ['screen.visit-classes']],
   ['PATCH', '/clinic-services/:x', ['screen.visit-classes']],
 
+  ['PATCH', '/booking/contract/:x', ['screen.edit-copay']],
   ['GET', '/booking/arrivals', ['screen.visits']],
   ['POST', '/booking/appointment', ['screen.appointments']],
   ['POST', '/booking/visit', ['screen.visits']],

@@ -1,0 +1,77 @@
+diff --git a/api/src/inventory/prices.controller.ts b/api/src/inventory/prices.controller.ts
+index d95160f..b9670d0 100644
+--- a/api/src/inventory/prices.controller.ts
++++ b/api/src/inventory/prices.controller.ts
+@@ -168,6 +168,7 @@ export class PricesController {
+   @RequirePermissions(Permission.PricesManage)
+   async setDrug(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto) {
+     await this.db.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = $1', [id, d.price]);
++    await this.db.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "drugId" = $1', [id, d.price]);
+     return { ok: true };
+   }
+ 
+@@ -175,6 +176,7 @@ export class PricesController {
+   @RequirePermissions(Permission.PricesManage)
+   async setItem(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto) {
+     await this.db.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [id, d.price]);
++    await this.db.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [id, d.price]);
+     return { ok: true };
+   }
+ 
+diff --git a/api/src/inventory/stock.service.ts b/api/src/inventory/stock.service.ts
+index 1fb456c..e572653 100644
+--- a/api/src/inventory/stock.service.ts
++++ b/api/src/inventory/stock.service.ts
+@@ -72,6 +72,14 @@ export class StockService {
+          "qty" = "qty" + $2 WHERE "id" = $1`,
+       [l.itemId, l.qty, l.unitCost ?? 0, isReceipt],
+     );
++    // صنف من غير سعر بيع بياخد سعره من شرايح التسعير حسب تكلفة الإضافة
++    if (isReceipt && l.unitCost! > 0) {
++      await m.query(
++        `UPDATE "inv_items" i SET "salePrice" = round(CASE WHEN t."kind" = 'markup' THEN $2::numeric * (1 + t."pct" / 100) ELSE $2::numeric * t."pct" / 100 END, 2)
++         FROM (SELECT "pct", "kind" FROM "pricing_tiers" WHERE "fromCost" <= $2::numeric AND ("toCost" IS NULL OR $2::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1) t
++         WHERE i."id" = $1 AND i."salePrice" = 0`,
++        [l.itemId, l.unitCost]);
++    }
+     await m.query(
+       'INSERT INTO "stock_movements" ("storeId", "itemId", "batchNumber", "expiryDate", "type", "qty", "unitCost", "refType", "refId", "note", "byUser") VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9::uuid, $10, $11)',
+       [l.storeId, l.itemId, batch, l.expiryDate ?? null, l.type, l.qty, l.unitCost ?? null, l.refType ?? null, l.refId ?? null, l.note ?? null, l.byUser],
+diff --git a/api/src/migrations/1803700000000-FixZeroItemPrices.ts b/api/src/migrations/1803700000000-FixZeroItemPrices.ts
+new file mode 100644
+index 0000000..d08d4e8
+--- /dev/null
++++ b/api/src/migrations/1803700000000-FixZeroItemPrices.ts
+@@ -0,0 +1,32 @@
++import { MigrationInterface, QueryRunner } from 'typeorm';
++
++// السعر صفر معناه "لسه متسعّرش"، فمينفعش يتقفل على بند المريض
++export class FixZeroItemPrices1803700000000 implements MigrationInterface {
++  async up(q: QueryRunner): Promise<void> {
++    await q.query(`CREATE OR REPLACE FUNCTION lock_order_line_price() RETURNS trigger AS $$
++      BEGIN
++        IF NEW."unitPrice" IS NULL AND NEW."dispensedQty" > 0 THEN
++          SELECT NULLIF("salePrice", 0) INTO NEW."unitPrice" FROM "inv_items" WHERE "id" = NEW."itemId";
++        END IF;
++        RETURN NEW;
++      END $$ LANGUAGE plpgsql`);
++    await q.query(`CREATE OR REPLACE FUNCTION lock_settlement_price() RETURNS trigger AS $$
++      BEGIN
++        IF NEW."unitPrice" IS NULL THEN
++          SELECT NULLIF(i."salePrice", 0) INTO NEW."unitPrice" FROM "custody_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."id" = NEW."lineId";
++        END IF;
++        RETURN NEW;
++      END $$ LANGUAGE plpgsql`);
++
++    // توحيد السعر بين الدواء وصنف المخزن لو واحد منهم بس متسعّر
++    await q.query('UPDATE "inv_items" i SET "salePrice" = d."salePrice" FROM "drugs" d WHERE d."id" = i."drugId" AND i."salePrice" = 0 AND d."salePrice" > 0');
++    await q.query('UPDATE "drugs" d SET "salePrice" = i."salePrice" FROM "inv_items" i WHERE i."drugId" = d."id" AND d."salePrice" = 0 AND i."salePrice" > 0');
++
++    // البنود اللي اتقفلت بصفر ولسه منزلتش في فاتورة ترجع تاخد سعر الصنف
++    await q.query('UPDATE "patient_order_lines" SET "unitPrice" = NULL WHERE "unitPrice" = 0 AND "invoicedQty" = 0');
++    await q.query('UPDATE "custody_settlements" SET "unitPrice" = NULL WHERE "unitPrice" = 0 AND "invoiceId" IS NULL');
++  }
++  async down(): Promise<void> {
++    // تصحيح بيانات، مفيش رجوع
++  }
++}

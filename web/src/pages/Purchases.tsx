@@ -29,11 +29,8 @@ export default function Purchases() {
   function receive(o: Order) {
     const body: Record<string, string | number> = {};
     if (o.drugId) {
-      const batchNumber = prompt('رقم الدفعة');
-      if (!batchNumber) return;
       const expiryDate = prompt('تاريخ الصلاحية (YYYY-MM-DD)');
       if (!expiryDate) return;
-      body.batchNumber = batchNumber;
       body.expiryDate = expiryDate;
     }
     const price = prompt('سعر البيع للوحدة');

@@ -4,6 +4,11 @@ const r = (o: object) => ({ category: null, serviceId: null, type: null, value: 
 const xray = [{ id: 'x', category: 'أشعة', quantity: 1, unitCents: 50000 }, { id: 'f', parentId: 'x', feeOf: 'x', category: 'أشعة', quantity: 1, unitCents: 5000 }];
 
 describe('splitShares', () => {
+  it('نسبة الزيارة بتغلب على العقد، وتحمّل البند بيغلب عليها', () => {
+    const rules = [r({ type: 'pct', value: 20 })];
+    expect(splitShares(xray, rules, undefined, 50).company).toEqual([25000, 2500]);
+    expect(splitShares([{ ...xray[0], copayType: 'pct', copayValue: 0 }, xray[1]], rules, undefined, 50).company).toEqual([50000, 5000]);
+  });
   it('نسبة، والخدمة الطبية بنفس التقسيم', () => {
     expect(splitShares(xray, [r({ type: 'pct', value: 20 })]).company).toEqual([40000, 4000]);
   });

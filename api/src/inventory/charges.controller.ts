@@ -7,6 +7,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
 import { PricesController } from './prices.controller';
 import { repriceCharges } from './reprice-charges';
+import { rebook } from '../appointments/visit-price';
 import { syncExtras } from './sync-extras';
 import { companyShares } from '../billing/shares';
 import { byLine, printShares, PrintInvoice } from '../billing/print-shares';
@@ -116,7 +117,7 @@ export class ChargesController {
   @Roles(...STAFF)
   setPayer(@Param('id', ParseUUIDPipe) id: string, @Body() d: PayerDto) {
     return this.db.transaction(async (m) => {
-      const [v] = await m.query('SELECT "id" FROM "visits" WHERE "id" = $1 FOR UPDATE', [id]);
+      const [v] = await m.query('SELECT "id", "companyId", "booking" FROM "visits" WHERE "id" = $1 FOR UPDATE', [id]);
       if (!v) throw new NotFoundException('الزيارة مش موجودة');
       const [co] = await m.query('SELECT "isCash" FROM "companies" WHERE "id" = $1', [d.companyId]);
       if (!co) throw new BadRequestException('الشركة مش موجودة');
@@ -124,6 +125,12 @@ export class ChargesController {
       if (paid) throw new BadRequestException('فيه بنود اتدفعت بإيصال، محتاجة مرتجع قبل تغيير الدافع');
       const repriced = await repriceCharges(this.db, m, id, 'outpatient', d.companyId, co.isCash);
       await m.query('UPDATE "visits" SET "companyId" = $2 WHERE "id" = $1', [id, d.companyId]);
+      if (v.companyId !== d.companyId) {
+        // النسبة المتعدلة كانت تبع التعاقد القديم
+        const b = v.booking;
+        const booking = b?.clinicId && b.visitTypeId && !b.chargeId ? await rebook(this.db, b, d.companyId, null) : b && { ...b, companyId: d.companyId, copayPct: null };
+        await m.query('UPDATE "visits" SET "copayPct" = NULL, "booking" = $2::jsonb WHERE "id" = $1', [id, booking ? JSON.stringify(booking) : null]);
+      }
       return { ok: true, repriced };
     });
   }

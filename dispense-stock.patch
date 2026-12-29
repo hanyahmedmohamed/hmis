@@ -1,0 +1,168 @@
+diff --git a/api/src/inventory/patient-orders.controller.ts b/api/src/inventory/patient-orders.controller.ts
+index d2e1ddc..6fc233e 100644
+--- a/api/src/inventory/patient-orders.controller.ts
++++ b/api/src/inventory/patient-orders.controller.ts
+@@ -37,7 +37,7 @@ export class PatientOrdersController {
+   @Get('options')
+   async options(@Req() req: U) {
+     const admin = req.user.role === 'admin';
+-    const [stores, items, visits, admissions] = await Promise.all([
++    const [stores, items, visits, admissions, balances] = await Promise.all([
+       this.db.query('SELECT "id", "name", "kind" FROM "stores" WHERE "isActive" ORDER BY "isMain" DESC, "name"'),
+       this.db.query('SELECT "id", "name", "unit" FROM "inv_items" WHERE "isActive" ORDER BY "name"'),
+       this.db.query(
+@@ -49,6 +49,11 @@ export class PatientOrdersController {
+          FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" JOIN "beds" b ON b."id" = a."bedId" LEFT JOIN "rooms" r ON r."id" = b."roomId" LEFT JOIN "floors" f ON f."id" = r."floorId"
+          WHERE a."dischargedAt" IS NULL ORDER BY f."name", r."name", b."number"`,
+       ),
++      // الرصيد الصالح للصرف لكل صنف في كل مخزن
++      this.db.query(
++        `SELECT "storeId", "itemId", sum("qty")::int AS "qty" FROM "stock_balances"
++         WHERE "qty" > 0 AND ("expiryDate" IS NULL OR "expiryDate" >= current_date) GROUP BY 1, 2`,
++      ),
+     ]);
+     const mine: { storeId: string }[] = admin
+       ? []
+@@ -57,14 +62,14 @@ export class PatientOrdersController {
+           [req.user.email],
+         );
+     const issueStoreIds = admin ? stores.map((s: { id: string }) => s.id) : mine.map((x) => x.storeId);
+-    return { stores, items, visits, admissions, issueStoreIds };
++    return { stores, items, visits, admissions, issueStoreIds, balances };
+   }
+ 
+    @Get()
+   list(@Query('kind') kind?: string, @Query('open') open?: string) {
+     return this.db.query(
+       `SELECT o.*, p."fullName", p."mrn", v."complaint", concat_ws(' / ', f."name", r."name") AS "ward", b."number" AS "bed",
+-        (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'qty', l."qty", 'dispensedQty', l."dispensedQty", 'instructions', l."instructions") ORDER BY i."name")
++        (SELECT json_agg(json_build_object('id', l."id", 'itemId', l."itemId", 'item', i."name", 'qty', l."qty", 'dispensedQty', l."dispensedQty", 'instructions', l."instructions") ORDER BY i."name")
+            FROM "patient_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id") AS "lines"
+        FROM "patient_orders" o
+        JOIN "patients" p ON p."id" = o."patientId"
+diff --git a/api/src/inventory/stock.service.ts b/api/src/inventory/stock.service.ts
+index e5aaaa7..147d9c3 100644
+--- a/api/src/inventory/stock.service.ts
++++ b/api/src/inventory/stock.service.ts
+@@ -73,6 +73,22 @@ export class StockService {
+     );
+   }
+ 
++  // رسالة توضح الرصيد فين: المتاح في المخزن ده، والمنتهي، والموجود في مخازن تانية
++  private async shortage(m: EntityManager, storeId: string, itemId: string, want: number, available: number) {
++    const rows: { id: string; store: string; valid: number; expired: number }[] = await m.query(
++      `SELECT s."id", s."name" AS "store",
++          COALESCE(sum(b."qty") FILTER (WHERE b."expiryDate" IS NULL OR b."expiryDate" >= current_date), 0)::int AS "valid",
++          COALESCE(sum(b."qty") FILTER (WHERE b."expiryDate" < current_date), 0)::int AS "expired"
++        FROM "stores" s LEFT JOIN "stock_balances" b ON b."storeId" = s."id" AND b."itemId" = $1
++        GROUP BY s."id", s."name" ORDER BY s."name"`, [itemId]);
++    const [item] = await m.query('SELECT "name" FROM "inv_items" WHERE "id" = $1', [itemId]);
++    const here = rows.find((r) => r.id === storeId);
++    const others = rows.filter((r) => r.id !== storeId && r.valid > 0).map((r) => `${r.store}: ${r.valid}`);
++    return `الرصيد مش كفاية للصنف "${item?.name}" في "${here?.store}": المطلوب ${want} والمتاح ${available}`
++      + (here?.expired ? ` (فيه ${here.expired} منتهي الصلاحية)` : '')
++      + (others.length ? `. موجود في: ${others.join('، ')}` : '. ومفيش رصيد صالح في مخازن تانية');
++  }
++
+   // صرف بنظام FEFO: الأقرب انتهاءً الأول، ويتخطى المنتهي
+   async issueFefo(m: EntityManager, l: Omit<MoveLine, 'qty' | 'batchNumber' | 'expiryDate'> & { qty: number }) {
+     let left = l.qty;
+@@ -88,6 +104,6 @@ export class StockService {
+       await this.move(m, { ...l, qty: -take, batchNumber: r.batchNumber, expiryDate: r.expiryDate });
+       left -= take;
+     }
+-    if (left > 0) throw new BadRequestException('الرصيد مش كفاية (الدفعات المنتهية مش محسوبة)');
++    if (left > 0) throw new BadRequestException(await this.shortage(m, l.storeId, l.itemId, l.qty, l.qty - left));
+   }
+ }
+\ No newline at end of file
+diff --git a/web/src/pages/PatientDispense.tsx b/web/src/pages/PatientDispense.tsx
+index 9090305..f49a6d6 100644
+--- a/web/src/pages/PatientDispense.tsx
++++ b/web/src/pages/PatientDispense.tsx
+@@ -10,7 +10,7 @@ interface Adm { id: string; fullName: string; mrn: string; ward: string; bed: st
+ interface Order {
+   id: string; kind: string; status: string; note: string | null; createdBy: string; createdAt: string;
+   fullName: string; mrn: string; complaint: string | null; ward: string | null; bed: string | null;
+-  lines: { id: string; item: string; qty: number; dispensedQty: number; instructions: string | null }[] | null;
++  lines: { id: string; itemId: string; item: string; qty: number; dispensedQty: number; instructions: string | null }[] | null;
+ }
+ interface Line { itemId: string; qty: number; instructions: string }
+ 
+@@ -39,6 +39,7 @@ function Badge({ text, bg, fg }: { text: string; bg: string; fg: string }) {
+ export default function PatientDispense() {
+   const [stores, setStores] = useState<Store[]>([]);
+   const [items, setItems] = useState<Opt[]>([]);
++  const [balances, setBalances] = useState<{ storeId: string; itemId: string; qty: number }[]>([]);
+   const [visits, setVisits] = useState<Visit[]>([]);
+   const [adms, setAdms] = useState<Adm[]>([]);
+   const [storeId, setStoreId] = useState('');
+@@ -60,14 +61,19 @@ export default function PatientDispense() {
+     api.get('/patient-orders/options').then((r) => {
+       const mine = (r.data.stores as Store[]).filter((s) => (r.data.issueStoreIds as string[]).includes(s.id));
+       setStores(mine);
+-      setItems(r.data.items); setVisits(r.data.visits); setAdms(r.data.admissions);
++      setItems(r.data.items); setBalances(r.data.balances); setVisits(r.data.visits); setAdms(r.data.admissions);
+       setStoreId((cur) => cur || mine[0]?.id || '');
+     }).catch((e) => setMsg(errMsg(e)));
+ 
+   useEffect(() => { loadOptions(); }, []);
+   useEffect(() => { load(); }, [kind]);
++  const available = (itemId: string, store = storeId) => balances.find((b) => b.storeId === store && b.itemId === itemId)?.qty ?? 0;
++  const elsewhere = (itemId: string) => stores.filter((s) => s.id !== storeId && available(itemId, s.id) > 0)
++    .map((s) => `${s.name}: ${available(itemId, s.id)}`).join('، ');
++
+   useEffect(() => {
+-    if (!msg) return;
++    // رسايل الخطأ بتفضل ظاهرة لحد العملية اللي بعدها
++    if (!msg.startsWith('تم')) return;
+     const t = setTimeout(() => setMsg(''), 4000);
+     return () => clearTimeout(t);
+   }, [msg]);
+@@ -82,7 +88,7 @@ export default function PatientDispense() {
+     try {
+       await api.post(`/patient-orders/${ord.id}/dispense`, { storeId, lines: ls });
+       setMsg('تم الصرف');
+-      load();
++      load(); loadOptions();
+     } catch (err) { setMsg(errMsg(err)); }
+   }
+ 
+@@ -158,7 +164,7 @@ export default function PatientDispense() {
+               >{text}</button>
+             ))}
+           </div>
+-          <button onClick={load} style={btnGhost}>تحديث</button>
++          <button onClick={() => { setMsg(''); load(); loadOptions(); }} style={btnGhost}>تحديث</button>
+         </div>
+ 
+         <div style={{ display: 'grid', gap: 12 }}>
+@@ -198,7 +204,7 @@ export default function PatientDispense() {
+                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
+                     <thead>
+                       <tr style={{ background: '#f8fafc' }}>
+-                        <th style={th}>الصنف</th><th style={th}>المطلوب</th><th style={th}>المصروف</th><th style={th}>المتبقي</th><th style={th}>تعليمات</th><th style={th}>اصرف الآن</th>
++                        <th style={th}>الصنف</th><th style={th}>المطلوب</th><th style={th}>المصروف</th><th style={th}>المتبقي</th><th style={th}>المتاح في المخزن</th><th style={th}>تعليمات</th><th style={th}>اصرف الآن</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+@@ -210,6 +216,10 @@ export default function PatientDispense() {
+                             <td style={td}>{l.qty}</td>
+                             <td style={td}>{l.dispensedQty}</td>
+                             <td style={{ ...td, fontWeight: 700, color: left > 0 ? '#c2410c' : '#15803d' }}>{left > 0 ? left : 'تم'}</td>
++                            <td style={{ ...td, fontWeight: 700, color: available(l.itemId) >= left ? '#15803d' : '#b91c1c' }}>
++                              {available(l.itemId)}
++                              {left > 0 && available(l.itemId) < left && elsewhere(l.itemId) && <div style={{ fontSize: 12, color: '#64748b' }}>{elsewhere(l.itemId)}</div>}
++                            </td>
+                             <td style={{ ...td, color: '#475569' }}>{l.instructions}</td>
+                             <td style={td}>
+                               {left > 0 && (
+@@ -270,7 +280,7 @@ export default function PatientDispense() {
+                   <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                     <select value={l.itemId} onChange={(e) => setLine(i, { itemId: e.target.value })} style={{ ...input, minWidth: 240 }}>
+                       <option value="">الصنف (دواء أو مستلزم)</option>
+-                      {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
++                      {items.map((it) => <option key={it.id} value={it.id}>{it.name} (المتاح: {available(it.id)})</option>)}
+                     </select>
+                     <input type="number" min={1} value={l.qty} onChange={(e) => setLine(i, { qty: Number(e.target.value) })} style={{ ...input, width: 90 }} />
+                     <input placeholder="تعليمات" value={l.instructions} onChange={(e) => setLine(i, { instructions: e.target.value })} style={{ ...input, minWidth: 200 }} />

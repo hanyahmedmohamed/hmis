@@ -168,6 +168,7 @@ export class PricesController {
   @RequirePermissions(Permission.PricesManage)
   async setDrug(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto) {
     await this.db.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = $1', [id, d.price]);
+    await this.db.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "drugId" = $1', [id, d.price]);
     return { ok: true };
   }
 
@@ -175,6 +176,7 @@ export class PricesController {
   @RequirePermissions(Permission.PricesManage)
   async setItem(@Param('id', ParseUUIDPipe) id: string, @Body() d: PriceDto) {
     await this.db.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [id, d.price]);
+    await this.db.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [id, d.price]);
     return { ok: true };
   }
 

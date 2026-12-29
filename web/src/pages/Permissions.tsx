@@ -105,6 +105,7 @@ const labels: Record<string, string> = {
   'screen.doctor-leaves': 'شاشة: اعتذارات الأطباء',
   'screen.stay-reservations': 'شاشة: حجز إقامة رعاية',
   'screen.discounts': 'شاشة: خصومات المرضى',
+  'screen.edit-copay': 'تعديل تحمّل المريض وتحديث التعاقد',
   'screen.approvals': 'شاشة: الموافقة على الخدمات',
   'screen.clear-nursing': 'اعتماد خروج: التمريض',
   'screen.clear-pharmacy': 'اعتماد خروج: الصيدلية',

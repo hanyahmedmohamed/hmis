@@ -37,7 +37,7 @@ export class PatientOrdersController {
   @Get('options')
   async options(@Req() req: U) {
     const admin = req.user.role === 'admin';
-    const [stores, items, visits, admissions] = await Promise.all([
+    const [stores, items, visits, admissions, balances] = await Promise.all([
       this.db.query('SELECT "id", "name", "kind" FROM "stores" WHERE "isActive" ORDER BY "isMain" DESC, "name"'),
       this.db.query('SELECT "id", "name", "unit" FROM "inv_items" WHERE "isActive" ORDER BY "name"'),
       this.db.query(
@@ -49,6 +49,11 @@ export class PatientOrdersController {
          FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" JOIN "beds" b ON b."id" = a."bedId" LEFT JOIN "rooms" r ON r."id" = b."roomId" LEFT JOIN "floors" f ON f."id" = r."floorId"
          WHERE a."dischargedAt" IS NULL ORDER BY f."name", r."name", b."number"`,
       ),
+      // الرصيد الصالح للصرف لكل صنف في كل مخزن
+      this.db.query(
+        `SELECT "storeId", "itemId", sum("qty")::int AS "qty" FROM "stock_balances"
+         WHERE "qty" > 0 AND ("expiryDate" IS NULL OR "expiryDate" >= current_date) GROUP BY 1, 2`,
+      ),
     ]);
     const mine: { storeId: string }[] = admin
       ? []
@@ -57,14 +62,14 @@ export class PatientOrdersController {
           [req.user.email],
         );
     const issueStoreIds = admin ? stores.map((s: { id: string }) => s.id) : mine.map((x) => x.storeId);
-    return { stores, items, visits, admissions, issueStoreIds };
+    return { stores, items, visits, admissions, issueStoreIds, balances };
   }
 
    @Get()
   list(@Query('kind') kind?: string, @Query('open') open?: string) {
     return this.db.query(
       `SELECT o.*, p."fullName", p."mrn", v."complaint", concat_ws(' / ', f."name", r."name") AS "ward", b."number" AS "bed",
-        (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'qty', l."qty", 'dispensedQty', l."dispensedQty", 'instructions', l."instructions") ORDER BY i."name")
+        (SELECT json_agg(json_build_object('id', l."id", 'itemId', l."itemId", 'item', i."name", 'qty', l."qty", 'dispensedQty', l."dispensedQty", 'instructions', l."instructions") ORDER BY i."name")
            FROM "patient_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id") AS "lines"
        FROM "patient_orders" o
        JOIN "patients" p ON p."id" = o."patientId"

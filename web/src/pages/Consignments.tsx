@@ -39,7 +39,6 @@ export default function Consignments() {
         {input('docNo', 'رقم الإذن')}
         {input('qty', 'الكمية', 'number')}
         {input('unitCost', 'سعر الوحدة', 'number')}
-        {input('batchNumber', 'التشغيلة')}
         {input('expiryDate', 'الصلاحية', 'date')}
         <button disabled={!f.supplierId || !f.storeId || !f.itemId || !f.docNo || !f.qty || !f.unitCost}
           onClick={() => send('/consignments', { ...f, qty: Number(f.qty), unitCost: Number(f.unitCost), batchNumber: f.batchNumber || undefined, expiryDate: f.expiryDate || undefined }, () => setF(empty))}>استلام</button>

@@ -122,7 +122,7 @@ export default function PurchaseOrders() {
               }}>إغلاق الأمر</button>
             )}
             <table style={{ width: '100%', textAlign: 'right', marginTop: 6 }}>
-              <thead><tr><th>الصنف</th><th>المطلوب</th><th>السعر</th><th>المستلم</th>{canRecv && <><th>استلم الآن</th><th>الدفعة</th><th>الصلاحية</th></>}</tr></thead>
+              <thead><tr><th>الصنف</th><th>المطلوب</th><th>السعر</th><th>المستلم</th>{canRecv && <><th>استلم الآن</th><th>الصلاحية</th></>}</tr></thead>
               <tbody>
                 {(o.lines ?? []).map((l) => (
                   <tr key={l.id}>
@@ -130,7 +130,6 @@ export default function PurchaseOrders() {
                     {canRecv && (
                       <>
                         <td>{l.qty > l.receivedQty && <input type="number" min={0} max={l.qty - l.receivedQty} style={{ width: 70 }} value={x.rows[l.id]?.qty ?? ''} onChange={(e) => patchRow(o, l.id, { qty: e.target.value })} />}</td>
-                        <td><input style={{ width: 90 }} value={x.rows[l.id]?.batch ?? ''} onChange={(e) => patchRow(o, l.id, { batch: e.target.value })} /></td>
                         <td><input type="date" value={x.rows[l.id]?.expiry ?? ''} onChange={(e) => patchRow(o, l.id, { expiry: e.target.value })} /></td>
                       </>
                     )}

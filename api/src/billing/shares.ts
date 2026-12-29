@@ -12,7 +12,7 @@ export interface Used { total: number; byCategory: Record<string, number> }
 
 const cents = (v: string | number) => Math.round(Number(v) * 100);
 
-export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { total: 0, byCategory: {} }) {
+export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { total: 0, byCategory: {} }, visitPct: number | null = null) {
   const company = lines.map(() => 0);
   const byCategory: Record<string, number> = {};
   const overall = rules.find((r) => !r.category && !r.serviceId);
@@ -42,6 +42,7 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
     const category = b.l.category ?? '';
     const own = b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
     const rule = own
+      ?? (visitPct != null ? { type: 'pct', value: visitPct } : null)
       ?? rules.find((r) => r.serviceId && r.serviceId === b.l.serviceId && r.type)
       ?? (catRule(category)?.type ? catRule(category) : null)
       ?? (overall?.type ? overall : null);
@@ -82,7 +83,7 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
 }
 
 // بيرجع null لو المريض نقدي: الحساب وقتها زي ما هو (تأمين المريض)
-export async function companyShares(m: EntityManager, companyId: string | null, encounterId: string, lines: ShareLine[]) {
+export async function companyShares(m: EntityManager, companyId: string | null, encounterId: string, lines: ShareLine[], copayPct?: number | null) {
   if (!companyId) return null;
   const [co] = await m.query('SELECT "name", "isCash", "listId" FROM "companies" WHERE "id" = $1', [companyId]);
   if (!co || co.isCash) return null;
@@ -97,5 +98,11 @@ export async function companyShares(m: EntityManager, companyId: string | null, 
     used.total += cents(p.total);
     for (const [c, v] of Object.entries(p.byCategory ?? {})) used.byCategory[c] = (used.byCategory[c] ?? 0) + v;
   }
-  return { name: co.name as string, ...splitShares(lines, rules, used) };
+  // النسبة المتعدلة على الزيارة أو الدخول (وقت المعاينة قبل الحجز بتتبعت مع الطلب)
+  let pct = copayPct;
+  if (pct === undefined) {
+    const [e] = await m.query('SELECT "copayPct" FROM "visits" WHERE "id" = $1 UNION ALL SELECT "copayPct" FROM "admissions" WHERE "id" = $1', [encounterId]);
+    pct = e?.copayPct == null ? null : Number(e.copayPct);
+  }
+  return { name: co.name as string, ...splitShares(lines, rules, used, pct) };
 }

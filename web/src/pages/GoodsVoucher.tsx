@@ -144,7 +144,6 @@ export default function GoodsVoucher() {
               }}><option value="small">{l?.unit ?? 'الصغرى'}</option>{l?.bigUnit && <option value="big">{l.bigUnit} (= {l.factor})</option>}</select>)}
               {text('expiryDate', `تاريخ إنتهاء الصلاحية${l?.hasExpiry ? ' *' : ''}`, { type: 'date', required: l?.hasExpiry })}
               {text('qty', 'الكمية *', { type: 'number', min: 1, step: 1, required: true })}
-              {text('batchNumber', 'التشغيلة')}
               {choose('costType', 'Cost Type', [['unit', 'تكلفة الوحدة'], ['total', 'إجمالي التكلفة']])}
               {text('unitCost', r.costType === 'total' ? 'إجمالي التكلفة *' : 'تكلفة الوحدة *', { type: 'number', min: 0, step: '0.01', required: true })}
               {choose('taxType', 'Tax Type', [['value', 'قيمة'], ['percent', 'نسبة %']])}

@@ -4,7 +4,7 @@ import { PricesController } from '../inventory/prices.controller';
 import { syncExtras } from '../inventory/sync-extras';
 import { companyShares } from '../billing/shares';
 
-export async function quoteVisit(db: DataSource, clinicId: string, visitTypeId: string, companyId: string) {
+export async function quoteVisit(db: DataSource, clinicId: string, visitTypeId: string, companyId: string, copayPct: number | null = null) {
   const [c] = await db.query(`SELECT t."name", cs."serviceId" FROM "clinic_services" cs JOIN "visit_types" t ON t."id" = cs."visitTypeId"
     WHERE cs."clinicId" = $1 AND cs."visitTypeId" = $2 AND cs."isActive" AND t."isActive"`, [clinicId, visitTypeId]);
   if (!c) throw new BadRequestException('نوع الكشف ده مش متاح في العيادة دي');
@@ -16,7 +16,8 @@ export async function quoteVisit(db: DataSource, clinicId: string, visitTypeId: 
   const [s] = await db.query('SELECT "category" FROM "price_list" WHERE "id" = $1', [c.serviceId]);
   const lines = [{ key: 'v', quantity: 1, unitCents: Math.round(unitPrice * 100), category: s.category, serviceId: c.serviceId }];
   const fees = medical ? [{ feeOf: 'v', quantity: 1, unitCents: Math.round(medical.amount * 100), category: s.category }] : [];
-  const share = await companyShares(db.manager, companyId, '00000000-0000-0000-0000-000000000000', [...lines, ...fees]);
+  const share = await companyShares(db.manager, companyId, '00000000-0000-0000-0000-000000000000', [...lines, ...fees], copayPct);
+  if (copayPct != null && !share) throw new BadRequestException('التعاقد النقدي مفيهوش نسبة تحمّل');
   const patientFee = share ? (Math.round(total * 100) - share.total) / 100 : total;
   return {
     visitType: c.name as string,
@@ -25,7 +26,14 @@ export async function quoteVisit(db: DataSource, clinicId: string, visitTypeId: 
     feePct: medical?.pct ?? 0,
     fee: total,
     patientFee,
+    copayPct,
   };
+}
+
+// بيعيد تسعير حجز كشفه لسه منزلش بالتعاقد الجديد. لو الكشف نزل، سعره بيتعدل من بنود الحساب
+export async function rebook(db: DataSource, booking: Record<string, any>, companyId: string, copayPct: number | null) {
+  const q = await quoteVisit(db, booking.clinicId, booking.visitTypeId, companyId, copayPct);
+  return { ...booking, ...q, companyId };
 }
 
 // بينزل الكشف في حساب المريض مرة واحدة، بالسعر اللي اتحفظ وقت الحجز

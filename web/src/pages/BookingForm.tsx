@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api } from '../api';
+import { useAuth } from '../AuthContext';
 
 interface Named { id: string; name: string }
 interface Slot { clinicId: string; doctorId: string; dayOfWeek: number; start: string; end: string; doctor: string; slotMinutes: number }
-interface Options { patients: Named[]; clinics: Named[]; schedules: Slot[]; insurers: Named[]; companies: Named[]; clinicServices: (Named & { clinicId: string })[] }
+interface Options { patients: (Named & { companyId: string | null })[]; clinics: Named[]; schedules: Slot[]; insurers: Named[]; companies: (Named & { isCash: boolean })[]; clinicServices: (Named & { clinicId: string })[] }
 
 export const errMsg = (err: unknown) => {
   const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -17,7 +18,7 @@ const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${
 
 const empty = () => ({
   patientId: '', clinicId: '', date: today(), shift: '', referrer: '', doctorId: '', visitTypeId: '', time: '', present: '',
-  insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', notes: '',
+  insurerId: '', companyId: '', employer: '', cardNo: '', cardExpiry: '', fee: '0', notes: '', copayPct: '',
 });
 type Values = ReturnType<typeof empty>;
 
@@ -33,8 +34,12 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const call = mode === 'call';
+  const { can } = useAuth();
+  const canCopay = can('screen.edit-copay');
+  const [version, setVersion] = useState(0);
+  const company = opt.companies.find((c) => c.id === v.companyId);
 
-  useEffect(() => { api.get('/booking/options').then((r) => setOpt(r.data)).catch((e) => setMsg(errMsg(e))); }, []);
+  useEffect(() => { api.get('/booking/options').then((r) => setOpt(r.data)).catch((e) => setMsg(errMsg(e))); }, [version]);
   useEffect(() => {
     setTaken([]);
     if (call && v.doctorId && v.date) api.get('/booking/taken', { params: { doctorId: v.doctorId, date: v.date } }).then((r) => setTaken(r.data)).catch((e) => setMsg(errMsg(e)));
@@ -44,11 +49,11 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
     setPrice(null);
     if (!v.clinicId || !v.visitTypeId || !v.companyId) return;
     let stale = false;
-    api.get('/booking/price', { params: { clinicId: v.clinicId, visitTypeId: v.visitTypeId, companyId: v.companyId } })
+    api.get('/booking/price', { params: { clinicId: v.clinicId, visitTypeId: v.visitTypeId, companyId: v.companyId, copayPct: v.copayPct || undefined } })
       .then((r) => { if (!stale) { setPrice(r.data); setMsg(''); } })
       .catch((e) => { if (!stale) setMsg(errMsg(e)); });
     return () => { stale = true; };
-  }, [v.clinicId, v.visitTypeId, v.companyId]);
+  }, [v.clinicId, v.visitTypeId, v.companyId, v.copayPct, version]);
 
   const set = (k: keyof Values, value: string) => setV((old) => ({
     ...old,
@@ -58,6 +63,8 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
     ...(k === 'clinicId' ? { visitTypeId: '' } : {}),
     ...(k === 'shift' ? { doctorId: '', time: '' } : {}),
     ...(k === 'doctorId' ? { time: '' } : {}),
+    ...(k === 'patientId' ? { companyId: opt.patients.find((p) => p.id === value)?.companyId ?? '', copayPct: '' } : {}),
+    ...(k === 'companyId' ? { copayPct: '' } : {}),
   }));
 
   const day = v.date ? new Date(`${v.date}T12:00:00`).getDay() : -1;
@@ -72,6 +79,21 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
     }
   }
   const types = opt.clinicServices.filter((c) => c.clinicId === v.clinicId);
+
+  async function updateContract() {
+    const who = opt.patients.find((p) => p.id === v.patientId)?.name;
+    const pct = v.copayPct === '' ? 'حسب العقد' : `${v.copayPct}%`;
+    if (!window.confirm(`تحديث تعاقد ${who}\nالتعاقد: ${company?.name}\nالتحمّل: ${pct}\nهيتطبق على كل المفتوح للمريض. متأكد؟`)) return;
+    setMsg('');
+    setSaving(true);
+    try {
+      const { data: r } = await api.patch(`/booking/contract/${v.patientId}`, { companyId: v.companyId, ...(v.copayPct === '' ? {} : { copayPct: Number(v.copayPct) }) });
+      setMsg(`تم تحديث التعاقد. اتعاد تسعير ${r.repriced} خدمة${r.appointments ? ` و${r.appointments} موعد` : ''}${r.admission ? ' وحساب الإقامة' : ''}`
+        + `${r.paid ? `. فيه ${r.paid} بند مدفوع بإيصال فضل زي ما هو` : ''}${r.invoiced ? `. فيه ${r.invoiced} بند في فاتورة فضل زي ما هو` : ''}`);
+      setVersion((n) => n + 1);
+      onSaved();
+    } catch (err) { setMsg(errMsg(err)); } finally { setSaving(false); }
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -119,6 +141,7 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
           : select('present', 'التوفر *', [['yes', 'المريض موجود بالعيادة'], ['no', 'المريض غير موجود بالعيادة']])}
         {select('insurerId', 'شركة التأمين *', [['none', 'بدون تأمين'], ...named(opt.insurers)])}
         {select('companyId', 'التعاقد *', named(opt.companies))}
+        {canCopay && company && !company.isCash && input('copayPct', 'نسبة تحمّل المريض %', { type: 'number', min: 0, max: 100, step: '0.01', placeholder: 'حسب العقد' })}
         {input('employer', 'الشركة')}
         {!call && input('cardNo', 'رقم بطاقة التأمين')}
         {!call && input('cardExpiry', 'تاريخ انتهاء بطاقة التأمين', { type: 'date' })}
@@ -129,6 +152,9 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
       {v.clinicId && v.date && shifts.length === 0 && <p>مفيش دكاترة في جدول العيادة دي في اليوم ده.</p>}
       {msg && <p style={{ color: msg.startsWith('تم') ? '#15803d' : '#b91c1c' }}>{msg}</p>}
       <button disabled={saving || price === null} style={{ marginTop: 12 }}>{call ? 'حجز' : 'تسجيل الزيارة'}</button>
+      {canCopay && v.patientId && v.companyId && (
+        <button type="button" disabled={saving} onClick={updateContract} style={{ marginTop: 12, marginInlineStart: 8 }}>تحديث التعاقد</button>
+      )}
     </form>
   );
 }

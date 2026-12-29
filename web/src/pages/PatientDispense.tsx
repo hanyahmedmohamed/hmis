@@ -10,7 +10,7 @@ interface Adm { id: string; fullName: string; mrn: string; ward: string; bed: st
 interface Order {
   id: string; kind: string; status: string; note: string | null; createdBy: string; createdAt: string;
   fullName: string; mrn: string; complaint: string | null; ward: string | null; bed: string | null;
-  lines: { id: string; item: string; qty: number; dispensedQty: number; instructions: string | null }[] | null;
+  lines: { id: string; itemId: string; item: string; qty: number; dispensedQty: number; instructions: string | null }[] | null;
 }
 interface Line { itemId: string; qty: number; instructions: string }
 
@@ -39,6 +39,7 @@ function Badge({ text, bg, fg }: { text: string; bg: string; fg: string }) {
 export default function PatientDispense() {
   const [stores, setStores] = useState<Store[]>([]);
   const [items, setItems] = useState<Opt[]>([]);
+  const [balances, setBalances] = useState<{ storeId: string; itemId: string; qty: number }[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [adms, setAdms] = useState<Adm[]>([]);
   const [storeId, setStoreId] = useState('');
@@ -60,14 +61,19 @@ export default function PatientDispense() {
     api.get('/patient-orders/options').then((r) => {
       const mine = (r.data.stores as Store[]).filter((s) => (r.data.issueStoreIds as string[]).includes(s.id));
       setStores(mine);
-      setItems(r.data.items); setVisits(r.data.visits); setAdms(r.data.admissions);
+      setItems(r.data.items); setBalances(r.data.balances); setVisits(r.data.visits); setAdms(r.data.admissions);
       setStoreId((cur) => cur || mine[0]?.id || '');
     }).catch((e) => setMsg(errMsg(e)));
 
   useEffect(() => { loadOptions(); }, []);
   useEffect(() => { load(); }, [kind]);
+  const available = (itemId: string, store = storeId) => balances.find((b) => b.storeId === store && b.itemId === itemId)?.qty ?? 0;
+  const elsewhere = (itemId: string) => stores.filter((s) => s.id !== storeId && available(itemId, s.id) > 0)
+    .map((s) => `${s.name}: ${available(itemId, s.id)}`).join('، ');
+
   useEffect(() => {
-    if (!msg) return;
+    // رسايل الخطأ بتفضل ظاهرة لحد العملية اللي بعدها
+    if (!msg.startsWith('تم')) return;
     const t = setTimeout(() => setMsg(''), 4000);
     return () => clearTimeout(t);
   }, [msg]);
@@ -82,7 +88,7 @@ export default function PatientDispense() {
     try {
       await api.post(`/patient-orders/${ord.id}/dispense`, { storeId, lines: ls });
       setMsg('تم الصرف');
-      load();
+      load(); loadOptions();
     } catch (err) { setMsg(errMsg(err)); }
   }
 
@@ -158,7 +164,7 @@ export default function PatientDispense() {
               >{text}</button>
             ))}
           </div>
-          <button onClick={load} style={btnGhost}>تحديث</button>
+          <button onClick={() => { setMsg(''); load(); loadOptions(); }} style={btnGhost}>تحديث</button>
         </div>
 
         <div style={{ display: 'grid', gap: 12 }}>
@@ -198,7 +204,7 @@ export default function PatientDispense() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                     <thead>
                       <tr style={{ background: '#f8fafc' }}>
-                        <th style={th}>الصنف</th><th style={th}>المطلوب</th><th style={th}>المصروف</th><th style={th}>المتبقي</th><th style={th}>تعليمات</th><th style={th}>اصرف الآن</th>
+                        <th style={th}>الصنف</th><th style={th}>المطلوب</th><th style={th}>المصروف</th><th style={th}>المتبقي</th><th style={th}>المتاح في المخزن</th><th style={th}>تعليمات</th><th style={th}>اصرف الآن</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -210,6 +216,10 @@ export default function PatientDispense() {
                             <td style={td}>{l.qty}</td>
                             <td style={td}>{l.dispensedQty}</td>
                             <td style={{ ...td, fontWeight: 700, color: left > 0 ? '#c2410c' : '#15803d' }}>{left > 0 ? left : 'تم'}</td>
+                            <td style={{ ...td, fontWeight: 700, color: available(l.itemId) >= left ? '#15803d' : '#b91c1c' }}>
+                              {available(l.itemId)}
+                              {left > 0 && available(l.itemId) < left && elsewhere(l.itemId) && <div style={{ fontSize: 12, color: '#64748b' }}>{elsewhere(l.itemId)}</div>}
+                            </td>
                             <td style={{ ...td, color: '#475569' }}>{l.instructions}</td>
                             <td style={td}>
                               {left > 0 && (
@@ -270,7 +280,7 @@ export default function PatientDispense() {
                   <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <select value={l.itemId} onChange={(e) => setLine(i, { itemId: e.target.value })} style={{ ...input, minWidth: 240 }}>
                       <option value="">الصنف (دواء أو مستلزم)</option>
-                      {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                      {items.map((it) => <option key={it.id} value={it.id}>{it.name} (المتاح: {available(it.id)})</option>)}
                     </select>
                     <input type="number" min={1} value={l.qty} onChange={(e) => setLine(i, { qty: Number(e.target.value) })} style={{ ...input, width: 90 }} />
                     <input placeholder="تعليمات" value={l.instructions} onChange={(e) => setLine(i, { instructions: e.target.value })} style={{ ...input, minWidth: 200 }} />

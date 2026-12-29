@@ -1,12 +1,13 @@
-import { IsDateString, IsInt, IsString, IsUUID, Min, MinLength } from 'class-validator';
+import { IsDateString, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 
 export class AddBatchDto {
   @IsUUID()
   drugId: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(1)
-  batchNumber: string;
+  batchNumber?: string;
 
   @IsInt()
   @Min(1)
