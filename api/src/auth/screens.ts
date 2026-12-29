@@ -125,7 +125,7 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/ref-lists/currencies', ['screen.setup-currencies']],
   ['POST', '/ref-lists/currencies', ['screen.setup-currencies']],
   ['PUT', '/ref-lists/currencies/:x', ['screen.setup-currencies']],
-  ['GET', '/ref-lists/departments', ['screen.setup-departments']],
+  ['GET', '/ref-lists/departments', ['screen.setup-departments', 'screen.purchase-requests']],
   ['POST', '/ref-lists/departments', ['screen.setup-departments']],
   ['PUT', '/ref-lists/departments/:x', ['screen.setup-departments']],
   ['GET', '/ref-lists/symptoms', ['screen.setup-symptoms']],

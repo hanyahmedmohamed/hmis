@@ -1,16 +1,22 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNotEmpty, IsInt, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { StockService } from './stock.service';
 
 export class PrLineDto {
   @IsUUID() itemId: string;
   @IsInt() @Min(1) qty: number;
+  @IsIn(['small', 'big']) unitType: 'small' | 'big';
+  @IsOptional() @IsString() note?: string;
 }
 export class PrDto {
   @IsUUID() storeId: string;
+  @IsDateString() requestDate: string;
+  @IsString() @IsNotEmpty() department: string;
+  @IsString() @IsNotEmpty() requestedByName: string;
+  @IsString() @IsNotEmpty() description: string;
   @IsOptional() @IsString() note?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PrLineDto) lines: PrLineDto[];
 }
@@ -56,7 +62,7 @@ export class PurchaseRequestsController {
   // ---------- الطلبات ----------
   @Get('options')
   async options(@Req() req: U) {
-    const items = await this.db.query('SELECT "id", "name", "unit" FROM "inv_items" WHERE "isActive" ORDER BY "name"');
+    const items = await this.db.query('SELECT "id", "name", "unit", "bigUnit", "conversionFactor" FROM "inv_items" WHERE "isActive" ORDER BY "name"');
     const stores =
       req.user.role === 'admin'
         ? await this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" ORDER BY "isMain" DESC, "name"')
@@ -65,14 +71,15 @@ export class PurchaseRequestsController {
              WHERE u."email" = $1 AND 'request' = ANY(p."actions") AND s."isActive" ORDER BY s."name"`,
             [req.user.email],
           );
-    return { items, stores };
+    const [me] = await this.db.query('SELECT "fullName" FROM "users" WHERE "email" = $1', [req.user.email]);
+    return { items, stores, userName: me?.fullName ?? '' };
   }
 
   @Get()
   list(@Req() req: U) {
     return this.db.query(
-      `SELECT r.*, s."name" AS "store",
-        (SELECT json_agg(json_build_object('item', i."name", 'qty', l."qty") ORDER BY i."name")
+      `SELECT r.*, to_char(r."requestDate", 'YYYY-MM-DD') AS "requestDate", s."name" AS "store",
+        (SELECT json_agg(json_build_object('item', i."name", 'qty', COALESCE(l."unitQty", l."qty"), 'unit', COALESCE(l."unit", i."unit"), 'note', l."note") ORDER BY i."name")
            FROM "purchase_request_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."requestId" = r."id") AS "lines",
         (SELECT json_agg(json_build_object('level', a."level", 'action', a."action", 'by', a."byUser", 'note', a."note") ORDER BY a."createdAt")
            FROM "purchase_request_actions" a WHERE a."requestId" = r."id") AS "actions",
@@ -92,8 +99,24 @@ export class PurchaseRequestsController {
     const [c] = await this.db.query('SELECT count(*)::int AS "n" FROM "purchase_approval_steps"');
     if (!c.n) throw new BadRequestException('الأدمن لسه ما حددش مستويات الاعتماد');
     return this.db.transaction(async (m) => {
-      const [r] = await m.query('INSERT INTO "purchase_requests" ("storeId", "note", "requestedBy") VALUES ($1, $2, $3) RETURNING "id"', [d.storeId, d.note ?? null, req.user.email]);
-      for (const l of d.lines) await m.query('INSERT INTO "purchase_request_lines" ("requestId", "itemId", "qty") VALUES ($1, $2, $3)', [r.id, l.itemId, l.qty]);
+      const [r] = await m.query(
+        'INSERT INTO "purchase_requests" ("storeId", "note", "requestedBy", "requestDate", "department", "requestedByName", "description") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "id"',
+        [d.storeId, d.note ?? null, req.user.email, d.requestDate, d.department.trim(), d.requestedByName.trim(), d.description.trim()],
+      );
+      for (const l of d.lines) {
+        const [item] = await m.query('SELECT "name", "unit", "bigUnit", "conversionFactor" FROM "inv_items" WHERE "id" = $1', [l.itemId]);
+        if (!item) throw new BadRequestException('الصنف مش موجود');
+        const big = l.unitType === 'big';
+        const factor = big ? Number(item.conversionFactor) : 1;
+        if (big && (!item.bigUnit || !(factor > 0))) throw new BadRequestException(`الوحدة الكبرى مش متظبطة للصنف ${item.name}`);
+        // qty بتتخزن بالوحدة الصغرى عشان أمر التوريد والمخزن يفضلوا شغالين زي ما هم
+        const qty = l.qty * factor;
+        if (!Number.isInteger(qty)) throw new BadRequestException(`الكمية بعد التحويل لازم تكون رقم صحيح: ${item.name}`);
+        await m.query(
+          'INSERT INTO "purchase_request_lines" ("requestId", "itemId", "qty", "unit", "unitQty", "note") VALUES ($1, $2, $3, $4, $5, $6)',
+          [r.id, l.itemId, qty, big ? item.bigUnit : item.unit, l.qty, l.note ?? null],
+        );
+      }
       return { id: r.id };
     });
   }
