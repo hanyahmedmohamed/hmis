@@ -5,16 +5,16 @@ import { api } from '../api';
 interface Opt { id: string; name: string }
 interface OLine { id: string; item: string; qty: number; unitPrice: string; receivedQty: number }
 interface RLine { id: string; item: string; qty: number; unitCost: string; batch: string }
-interface Receipt { id: string; invoiceNo: string; invoiceDate: string; status: string; receivedBy: string; lines: RLine[] | null }
+interface Receipt { store: string; id: string; invoiceNo: string; invoiceDate: string; status: string; receivedBy: string; lines: RLine[] | null }
 interface Order {
   id: string; storeId: string; store: string; supplier: string; status: string; createdBy: string; createdAt: string;
   lines: OLine[] | null; receipts: Receipt[] | null;
 }
 interface ReqItem { itemId: string; item: string; qty: number }
 interface ApprovedReq { id: string; store: string; requestedBy: string; lines: ReqItem[] | null }
-interface Data { canOrder: boolean; canAccounts: boolean; receiveStoreIds: string[]; orders: Order[]; requests: ApprovedReq[]; suppliers: Opt[] }
+interface Data { stores: Opt[]; canOrder: boolean; canAccounts: boolean; receiveStoreIds: string[]; orders: Order[]; requests: ApprovedReq[]; suppliers: Opt[] }
 interface Row { qty: string; batch: string; expiry: string }
-interface Recv { invoiceNo: string; invoiceDate: string; rows: Record<string, Row> }
+interface Recv { storeId: string; invoiceNo: string; invoiceDate: string; rows: Record<string, Row> }
 
 const OSTATUS: Record<string, string> = { sent: 'تم الإرسال للمورد', partial: 'استلام جزئي', received: 'تم استلامه بالكامل' };
 const RSTATUS: Record<string, string> = { pending: 'مستنية اعتماد الحسابات', approved: 'معتمدة', rejected: 'مرفوضة' };
@@ -47,7 +47,7 @@ export default function PurchaseOrders() {
     } catch (err) { setMsg(errMsg(err)); }
   }
 
-  const rv = (o: Order): Recv => recv[o.id] ?? { invoiceNo: '', invoiceDate: today(), rows: {} };
+  const rv = (o: Order): Recv => recv[o.id] ?? { storeId: '', invoiceNo: '', invoiceDate: today(), rows: {} };
   const patchRecv = (o: Order, p: Partial<Recv>) => setRecv((s) => ({ ...s, [o.id]: { ...rv(o), ...p } }));
   const patchRow = (o: Order, lineId: string, p: Partial<Row>) =>
    patchRecv(o, { rows: { ...rv(o).rows, [lineId]: { qty: '', batch: '', expiry: '', ...(rv(o).rows[lineId] as Partial<{ qty: string; batch: string; expiry: string }> | undefined), ...p } } });
@@ -56,12 +56,13 @@ export default function PurchaseOrders() {
     const lines = (o.lines ?? [])
       .map((l) => ({ orderLineId: l.id, qty: Number(x.rows[l.id]?.qty), batchNumber: x.rows[l.id]?.batch || undefined, expiryDate: x.rows[l.id]?.expiry || undefined }))
       .filter((l) => l.qty > 0);
+    if (!x.storeId) return setMsg('اختار المخزن');
     if (!x.invoiceNo.trim()) return setMsg('اكتب رقم الفاتورة');
     if (!lines.length) return setMsg('اكتب كمية لصنف واحد على الأقل');
     try {
-      await api.post('/purchase-orders/receipts', { orderId: o.id, invoiceNo: x.invoiceNo, invoiceDate: x.invoiceDate, lines });
+      await api.post('/purchase-orders/receipts', { orderId: o.id, storeId: x.storeId, invoiceNo: x.invoiceNo, invoiceDate: x.invoiceDate, lines });
       setMsg('تم تسجيل الاستلام، في انتظار اعتماد الحسابات');
-      setRecv((s) => ({ ...s, [o.id]: { invoiceNo: '', invoiceDate: today(), rows: {} } }));
+      setRecv((s) => ({ ...s, [o.id]: { storeId: '', invoiceNo: '', invoiceDate: today(), rows: {} } }));
       load();
     } catch (err) { setMsg(errMsg(err)); }
   }
@@ -110,7 +111,7 @@ export default function PurchaseOrders() {
 
       <h3>أوامر التوريد</h3>
       {d.orders.map((o) => {
-        const canRecv = o.status !== 'received' && o.status !== 'closed' && d.receiveStoreIds.includes(o.storeId);
+        const canRecv = o.status !== 'received' && o.status !== 'closed' && d.stores.length > 0;
         const x = rv(o);
         return (
           <div key={o.id} style={{ border: '1px solid #ccc', borderRadius: 6, padding: 12, marginBottom: 12 }}>
@@ -139,6 +140,10 @@ export default function PurchaseOrders() {
             </table>
             {canRecv && (
               <div style={{ marginTop: 6 }}>
+                <select value={x.storeId} onChange={(e) => patchRecv(o, { storeId: e.target.value })}>
+                  <option value="">المخزن *</option>
+                  {d.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>{' '}
                 <input placeholder="رقم فاتورة المورد" value={x.invoiceNo} onChange={(e) => patchRecv(o, { invoiceNo: e.target.value })} />{' '}
                 <input type="date" value={x.invoiceDate} onChange={(e) => patchRecv(o, { invoiceDate: e.target.value })} />{' '}
                 <button onClick={() => receive(o)}>تسجيل الاستلام</button>
@@ -146,7 +151,7 @@ export default function PurchaseOrders() {
             )}
             {(o.receipts ?? []).map((g) => (
               <div key={g.id} style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #ccc' }}>
-                فاتورة <b>{g.invoiceNo}</b> ({g.invoiceDate}) — {g.receivedBy} — <b>{RSTATUS[g.status] ?? g.status}</b>
+                فاتورة <b>{g.invoiceNo}</b> ({g.invoiceDate}) — {g.store} — {g.receivedBy} — <b>{RSTATUS[g.status] ?? g.status}</b>
                 {(g.lines ?? []).map((l) => (
                   <div key={l.id}>
                     {l.item} × {l.qty}{l.batch ? ` (دفعة ${l.batch})` : ''} — التكلفة:{' '}

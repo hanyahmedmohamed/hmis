@@ -25,6 +25,7 @@ export class RecvLineDto {
 }
 export class ReceiptDto {
   @IsUUID() orderId: string;
+  @IsUUID() storeId: string;
   @IsString() @MinLength(1) invoiceNo: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) invoiceDate: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RecvLineDto) lines: RecvLineDto[];
@@ -60,12 +61,12 @@ export class PurchaseOrdersController {
       `SELECT o.*, s."name" AS "store", sp."name" AS "supplier",
         (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'qty', l."qty", 'unitPrice', l."unitPrice", 'receivedQty', l."receivedQty") ORDER BY i."name")
            FROM "purchase_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id") AS "lines",
-        (SELECT json_agg(json_build_object('id', g."id", 'invoiceNo', g."invoiceNo", 'invoiceDate', g."invoiceDate", 'status', g."status", 'receivedBy', g."receivedBy",
+        (SELECT json_agg(json_build_object('id', g."id", 'invoiceNo', g."invoiceNo", 'invoiceDate', g."invoiceDate", 'status', g."status", 'receivedBy', g."receivedBy", 'store', (SELECT st."name" FROM "stores" st WHERE st."id" = COALESCE(g."storeId", o."storeId")),
             'lines', (SELECT json_agg(json_build_object('id', gl."id", 'item', i2."name", 'qty', gl."qty", 'unitCost', gl."unitCost", 'batch', gl."batchNumber"))
                       FROM "goods_receipt_lines" gl JOIN "inv_items" i2 ON i2."id" = gl."itemId" WHERE gl."receiptId" = g."id")) ORDER BY g."createdAt")
            FROM "goods_receipts" g WHERE g."orderId" = o."id") AS "receipts"
        FROM "purchase_orders" o JOIN "stores" s ON s."id" = o."storeId" JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
-       WHERE $1::boolean OR o."storeId" = ANY($2::uuid[])
+       WHERE $1::boolean OR o."storeId" = ANY($2::uuid[]) OR (cardinality($2::uuid[]) > 0 AND o."status" IN ('sent', 'partial'))
        ORDER BY o."createdAt" DESC LIMIT 100`,
       [canOrder || canAccounts, receiveStoreIds],
     );
@@ -78,7 +79,8 @@ export class PurchaseOrdersController {
         )
       : [];
     const suppliers = canOrder ? await this.db.query('SELECT "id", "name" FROM "inv_suppliers" WHERE "isActive" ORDER BY "name"') : [];
-    return { canOrder, canAccounts, receiveStoreIds, orders, requests, suppliers };
+    const stores = await this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" AND "id" = ANY($1::uuid[]) ORDER BY "isMain" DESC, "name"', [receiveStoreIds]);
+    return { stores, canOrder, canAccounts, receiveStoreIds, orders, requests, suppliers };
   }
 
   // تحويل طلب شراء معتمد لأمر توريد
@@ -113,10 +115,10 @@ export class PurchaseOrdersController {
     return this.db.transaction(async (m) => {
       const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1 FOR UPDATE', [d.orderId]);
       if (!o) throw new BadRequestException('أمر التوريد مش موجود');
-      await this.stock.assertAccess(req.user, o.storeId, 'receive', m);
+      await this.stock.assertAccess(req.user, d.storeId, 'receive', m);
       if (o.status === 'closed') throw new BadRequestException('أمر التوريد مقفول');
       const today = new Date().toISOString().slice(0, 10);
-      const [g] = await m.query('INSERT INTO "goods_receipts" ("orderId", "invoiceNo", "invoiceDate", "receivedBy") VALUES ($1, $2, $3, $4) RETURNING "id"', [o.id, d.invoiceNo.trim(), d.invoiceDate, req.user.email]);
+      const [g] = await m.query('INSERT INTO "goods_receipts" ("orderId", "invoiceNo", "invoiceDate", "receivedBy", "storeId") VALUES ($1, $2, $3, $4, $5) RETURNING "id"', [o.id, d.invoiceNo.trim(), d.invoiceDate, req.user.email, d.storeId]);
       for (const l of d.lines) {
         if (l.expiryDate && l.expiryDate <= today) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
         const [ol] = await m.query('SELECT * FROM "purchase_order_lines" WHERE "id" = $1 AND "orderId" = $2 FOR UPDATE', [l.orderLineId, o.id]);
@@ -149,7 +151,7 @@ export class PurchaseOrdersController {
       for (const l of lines) {
         const cost = edits.get(l.id) ?? Number(l.unitCost);
         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
-        const batch = await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
+        const batch = await this.stock.move(m, { storeId: g.storeId ?? o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
         await m.query('UPDATE "goods_receipt_lines" SET "batchNumber" = $2 WHERE "id" = $1', [l.id, batch]);
         // الدوا بسعره المكتوب في الإذن، والمستلزم بالشرائح
         const [i] = await m.query(`SELECT ("drugId" IS NOT NULL OR COALESCE("itemType", '') = 'drug') AS "isDrug" FROM "inv_items" WHERE "id" = $1`, [l.itemId]);

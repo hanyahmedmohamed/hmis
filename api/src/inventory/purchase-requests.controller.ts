@@ -12,7 +12,6 @@ export class PrLineDto {
   @IsOptional() @IsString() note?: string;
 }
 export class PrDto {
-  @IsUUID() storeId: string;
   @IsDateString() requestDate: string;
   @IsString() @IsNotEmpty() department: string;
   @IsString() @IsNotEmpty() requestedByName: string;
@@ -95,13 +94,15 @@ export class PurchaseRequestsController {
 
   @Post()
   async create(@Body() d: PrDto, @Req() req: U) {
-    await this.stock.assertAccess(req.user, d.storeId, 'request');
+    // مقدم الطلب مش بيختار مخزن: الطلب بيتسجل على المخزن الرئيسي
+    const [main] = await this.db.query('SELECT "id" FROM "stores" WHERE "isActive" AND "isMain" LIMIT 1');
+    if (!main) throw new BadRequestException('مفيش مخزن رئيسي متحدد. كلّم الأدمن.');
     const [c] = await this.db.query('SELECT count(*)::int AS "n" FROM "purchase_approval_steps"');
     if (!c.n) throw new BadRequestException('الأدمن لسه ما حددش مستويات الاعتماد');
     return this.db.transaction(async (m) => {
       const [r] = await m.query(
         'INSERT INTO "purchase_requests" ("storeId", "note", "requestedBy", "requestDate", "department", "requestedByName", "description") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "id"',
-        [d.storeId, d.note ?? null, req.user.email, d.requestDate, d.department.trim(), d.requestedByName.trim(), d.description.trim()],
+        [main.id, d.note ?? null, req.user.email, d.requestDate, d.department.trim(), d.requestedByName.trim(), d.description.trim()],
       );
       for (const l of d.lines) {
         const [item] = await m.query('SELECT "name", "unit", "bigUnit", "conversionFactor" FROM "inv_items" WHERE "id" = $1', [l.itemId]);

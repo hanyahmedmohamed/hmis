@@ -23,6 +23,7 @@ export class VoucherLineDto {
 }
 export class VoucherDto {
   @IsUUID() orderId: string;
+  @IsUUID('all', { message: 'اختار المخزن' }) storeId: string;
   @Matches(DATE, { message: 'التاريخ مطلوب' }) txDate: string;
   @IsString() @MinLength(1, { message: 'رقم الفاتورة مطلوب' }) invoiceNo: string;
   @Matches(DATE, { message: 'تاريخ الفاتورة مطلوب' }) invoiceDate: string;
@@ -55,26 +56,27 @@ export class GoodsVoucherController {
   @Get('options')
   async options(@Req() req: U) {
     const ids = await this.storeIds(req.user);
-    const [orders, vouchers, me, tiers] = await Promise.all([
+    const [orders, vouchers, me, tiers, stores] = await Promise.all([
       this.db.query(
         `SELECT o."id", o."createdAt", o."storeId", s."name" AS "store", o."supplierId", sp."name" AS "supplier",
            (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'unit', i."unit", 'bigUnit', i."bigUnit", 'factor', i."conversionFactor",
               'hasExpiry', i."hasExpiry", 'left', l."qty" - l."receivedQty", 'price', l."unitPrice", 'isDrug', (i."drugId" IS NOT NULL OR COALESCE(i."itemType", '') = 'drug')) ORDER BY i."name")
             FROM "purchase_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id" AND l."qty" > l."receivedQty") AS "lines"
          FROM "purchase_orders" o JOIN "stores" s ON s."id" = o."storeId" JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
-         WHERE o."status" IN ('sent', 'partial') AND o."storeId" = ANY($1::uuid[]) ORDER BY o."createdAt" DESC`,
+         WHERE o."status" IN ('sent', 'partial') AND cardinality($1::uuid[]) > 0 ORDER BY o."createdAt" DESC`,
         [ids],
       ),
       this.db.query(
         `SELECT g."id", g."txNo", g."invoiceNo", g."status", g."attachmentName", sp."name" AS "supplier", s."name" AS "store"
-         FROM "goods_receipts" g JOIN "purchase_orders" o ON o."id" = g."orderId" JOIN "stores" s ON s."id" = o."storeId" JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
-         WHERE g."txDate" IS NOT NULL AND o."storeId" = ANY($1::uuid[]) ORDER BY g."txNo" DESC LIMIT 50`,
+         FROM "goods_receipts" g JOIN "purchase_orders" o ON o."id" = g."orderId" JOIN "stores" s ON s."id" = COALESCE(g."storeId", o."storeId") JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
+         WHERE g."txDate" IS NOT NULL AND COALESCE(g."storeId", o."storeId") = ANY($1::uuid[]) ORDER BY g."txNo" DESC LIMIT 50`,
         [ids],
       ),
       this.db.query('SELECT "fullName" FROM "users" WHERE "email" = $1', [req.user.email]),
       this.db.query('SELECT "fromCost", "toCost", "pct", "kind" FROM "pricing_tiers" ORDER BY "fromCost"'),
+      this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" AND "id" = ANY($1::uuid[]) ORDER BY "isMain" DESC, "name"', [ids]),
     ]);
-    return { orders, vouchers, tiers, receiver: me[0]?.fullName ?? '' };
+    return { orders, vouchers, tiers, stores, receiver: me[0]?.fullName ?? '' };
   }
 
   @Post()
@@ -82,12 +84,12 @@ export class GoodsVoucherController {
     return this.db.transaction(async (m) => {
       const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1 FOR UPDATE', [d.orderId]);
       if (!o || !['sent', 'partial'].includes(o.status)) throw new BadRequestException('أمر الشراء مش مفتوح');
-      await this.stock.assertAccess(req.user, o.storeId, 'receive', m);
+      await this.stock.assertAccess(req.user, d.storeId, 'receive', m);
       const today = new Date().toISOString().slice(0, 10);
       const [g] = await m.query(
-        `INSERT INTO "goods_receipts" ("orderId", "invoiceNo", "invoiceDate", "receivedBy", "txDate", "invoiceValue", "tax", "vat", "withholdingTax", "additionalAmount", "delegate", "receiver", "description", "notes")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING "id", "txNo"`,
-        [o.id, d.invoiceNo.trim(), d.invoiceDate, req.user.email, d.txDate, d.invoiceValue, d.tax, d.vat, d.withholdingTax, d.additionalAmount, d.delegate, d.receiver, d.description, d.notes ?? null],
+        `INSERT INTO "goods_receipts" ("orderId", "invoiceNo", "invoiceDate", "receivedBy", "txDate", "invoiceValue", "tax", "vat", "withholdingTax", "additionalAmount", "delegate", "receiver", "description", "notes", "storeId")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING "id", "txNo"`,
+        [o.id, d.invoiceNo.trim(), d.invoiceDate, req.user.email, d.txDate, d.invoiceValue, d.tax, d.vat, d.withholdingTax, d.additionalAmount, d.delegate, d.receiver, d.description, d.notes ?? null, d.storeId],
       );
       for (const l of d.lines) {
         const [ol] = await m.query(
@@ -127,7 +129,7 @@ export class GoodsVoucherController {
   }
 
   private async voucher(id: string, user: U['user']) {
-    const [g] = await this.db.query('SELECT g.*, o."storeId" FROM "goods_receipts" g JOIN "purchase_orders" o ON o."id" = g."orderId" WHERE g."id" = $1', [id]);
+    const [g] = await this.db.query('SELECT g.*, COALESCE(g."storeId", o."storeId") AS "storeId" FROM "goods_receipts" g JOIN "purchase_orders" o ON o."id" = g."orderId" WHERE g."id" = $1', [id]);
     if (!g || !(await this.storeIds(user)).includes(g.storeId)) throw new NotFoundException('الإذن مش موجود');
     return g;
   }

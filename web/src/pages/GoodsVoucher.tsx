@@ -27,6 +27,7 @@ export default function GoodsVoucher() {
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [supplierId, setSupplierId] = useState('');
   const [storeId, setStoreId] = useState('');
+  const [stores, setStores] = useState<{ id: string; name: string }[]>([]);
   const [orderId, setOrderId] = useState('');
   const [rows, setRows] = useState<Row[]>([blank()]);
   const [head, setHead] = useState<Record<string, string>>({ txDate: today(), invoiceNo: '', invoiceDate: '', invoiceValue: '', tax: '0', vat: '0', withholdingTax: '0', additionalAmount: '0', delegate: '', receiver: '', description: '', notes: '' });
@@ -36,14 +37,13 @@ export default function GoodsVoucher() {
   const [busy, setBusy] = useState(false);
 
   const load = () => api.get('/goods-vouchers/options').then((r) => {
-    setOrders(r.data.orders); setVouchers(r.data.vouchers); setTiers(r.data.tiers);
+    setOrders(r.data.orders); setVouchers(r.data.vouchers); setTiers(r.data.tiers); setStores(r.data.stores);
     setHead((h) => ({ ...h, receiver: h.receiver || r.data.receiver }));
   }).catch((e) => setMsg(errMsg(e)));
   useEffect(() => { load(); }, []);
 
-  const unique = (id: 'supplierId' | 'storeId', name: 'supplier' | 'store', list: Order[]) => [...new Map(list.map((o) => [o[id], o[name]]))];
-  const ofSupplier = orders.filter((o) => o.supplierId === supplierId);
-  const matching = ofSupplier.filter((o) => o.storeId === storeId);
+  const unique = (id: 'supplierId', name: 'supplier', list: Order[]) => [...new Map(list.map((o) => [o[id], o[name]]))];
+  const matching = orders.filter((o) => o.supplierId === supplierId);
   const lines = orders.find((o) => o.id === orderId)?.lines ?? [];
   const change = (key: number, patch: Partial<Row>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const totalCost = rows.reduce((s, r) => s + lineCost(r), 0);
@@ -63,7 +63,7 @@ export default function GoodsVoucher() {
     setBusy(true); setMsg('');
     try {
       const r = await api.post('/goods-vouchers', {
-        ...head, orderId,
+        ...head, orderId, storeId,
         ...Object.fromEntries(['invoiceValue', 'tax', 'vat', 'withholdingTax', 'additionalAmount'].map((k) => [k, num(head[k])])),
         lines: rows.map((x) => ({
           orderLineId: x.orderLineId, unit: x.unit, qty: num(x.qty), unitCost: num(x.unitCost), costType: x.costType, tax: num(x.tax), taxType: x.taxType,
@@ -110,11 +110,11 @@ export default function GoodsVoucher() {
       <form onSubmit={save}>
         <h3>الحركة المخزنية (Transaction No. تلقائي)</h3>
         <div style={grid}>
-          {field('المورد *', <select required value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setStoreId(''); setOrderId(''); setRows([blank()]); }}>
+          {field('المورد *', <select required value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setOrderId(''); setRows([blank()]); }}>
             <option value="">اختار</option>{unique('supplierId', 'supplier', orders).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>)}
           {input('txDate', 'التاريخ', { type: 'date', required: true })}
-          {field('From Store *', <select required value={storeId} onChange={(e) => { setStoreId(e.target.value); setOrderId(''); setRows([blank()]); }}>
-            <option value="">اختار</option>{unique('storeId', 'store', ofSupplier).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>)}
+          {field('المخزن *', <select required value={storeId} onChange={(e) => setStoreId(e.target.value)}>
+            <option value="">اختار</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>)}
           {field('Based on *', <select defaultValue="po"><option value="po">أمر شراء</option><option disabled>استلام أمانات (لسه)</option></select>)}
           {field('Based on No. *', <select required value={orderId} onChange={(e) => { setOrderId(e.target.value); setRows([blank()]); }}>
             <option value="">اختار</option>{matching.map((o) => <option key={o.id} value={o.id}>{o.id.slice(0, 8)} — {new Date(o.createdAt).toLocaleDateString('en-GB')}</option>)}</select>)}

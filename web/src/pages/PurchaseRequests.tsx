@@ -26,12 +26,10 @@ const errMsg = (err: unknown) => {
 export default function PurchaseRequests() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [stores, setStores] = useState<Opt[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [users, setUsers] = useState<{ id: string; fullName: string }[]>([]);
   const [levels, setLevels] = useState<string[][]>([]);
   const [list, setList] = useState<Pr[]>([]);
-  const [storeId, setStoreId] = useState('');
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [requestDate, setRequestDate] = useState(today());
@@ -45,9 +43,8 @@ export default function PurchaseRequests() {
 
   useEffect(() => {
     api.get('/purchase-requests/options').then((r) => {
-      setStores(r.data.stores); setItems(r.data.items);
+      setItems(r.data.items);
       setRequestedByName(r.data.userName);
-      if (r.data.stores.length) setStoreId(r.data.stores[0].id);
     }).catch((e) => setMsg(errMsg(e)));
     api.get('/ref-lists/departments').then((r) => {
       if (Array.isArray(r.data)) setDepartments(r.data.map((x: { name?: string }) => x.name ?? '').filter(Boolean));
@@ -67,12 +64,11 @@ export default function PurchaseRequests() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!storeId) return setMsg('اختار المخزن');
     if (!requestDate || !department.trim() || !requestedByName.trim() || !description.trim()) return setMsg('كمل الحقول المطلوبة');
     if (lines.some((l) => !l.itemId || !(Number(l.qty) > 0))) return setMsg('كل سطر لازم فيه صنف ووحدة وكمية');
     try {
       await api.post('/purchase-requests', {
-        storeId, requestDate, department, requestedByName, description, note: note || undefined,
+        requestDate, department, requestedByName, description, note: note || undefined,
         lines: lines.map((l) => ({ itemId: l.itemId, unitType: l.unitType, qty: Number(l.qty), note: l.note || undefined })),
       });
       setMsg('تم إرسال الطلب للاعتماد');
@@ -124,7 +120,6 @@ export default function PurchaseRequests() {
       )}
 
       <h3>طلب شراء جديد</h3>
-      {stores.length ? (
         <form onSubmit={submit}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
             <label>التاريخ *<br /><input type="date" required value={requestDate} onChange={(e) => setRequestDate(e.target.value)} /></label>
@@ -133,11 +128,6 @@ export default function PurchaseRequests() {
               <datalist id="pr-departments">{departments.map((d) => <option key={d} value={d} />)}</datalist>
             </label>
             <label>تم الطلب بواسطة *<br /><input required value={requestedByName} onChange={(e) => setRequestedByName(e.target.value)} /></label>
-            <label>المخزن *<br />
-              <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-                {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </label>
             <label>الوصف *<br /><input required value={description} onChange={(e) => setDescription(e.target.value)} /></label>
             <label>الحالة<br /><input readOnly value="New" /></label>
             <label>ملاحظات<br /><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
@@ -176,13 +166,12 @@ export default function PurchaseRequests() {
           <button type="button" style={{ marginTop: 6 }} onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ صنف</button>{' '}
           <button style={{ marginTop: 6 }}>إرسال للاعتماد</button>
         </form>
-      ) : <p>مفيش مخزن متحدد ليك بصلاحية "طلب". كلّم الأدمن.</p>}
 
       <h3>الطلبات</h3>
       {list.map((r) => (
         <div key={r.id} style={{ border: '1px solid #ccc', borderRadius: 6, padding: 12, marginBottom: 12 }}>
           <div>
-            <b>{r.store}</b> ({r.requestedBy}) — {new Date(r.requestDate ?? r.createdAt).toLocaleDateString('ar-EG')} — <b>{r.status === 'pending' && !r.actions?.length ? 'New' : (STATUS[r.status] ?? r.status)}</b>
+            <b>{r.department ?? r.store}</b> ({r.requestedByName ?? r.requestedBy}) — {new Date(r.requestDate ?? r.createdAt).toLocaleDateString('ar-EG')} — <b>{r.status === 'pending' && !r.actions?.length ? 'New' : (STATUS[r.status] ?? r.status)}</b>
             {r.status === 'pending' && ` (المستوى ${r.currentLevel})`}
             {r.department && <div>الإدارة: {r.department} — تم الطلب بواسطة: {r.requestedByName}</div>}
             {r.description && <div>الوصف: {r.description}</div>}
