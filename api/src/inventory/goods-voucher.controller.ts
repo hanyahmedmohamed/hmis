@@ -55,11 +55,11 @@ export class GoodsVoucherController {
   @Get('options')
   async options(@Req() req: U) {
     const ids = await this.storeIds(req.user);
-    const [orders, vouchers, me] = await Promise.all([
+    const [orders, vouchers, me, tiers] = await Promise.all([
       this.db.query(
         `SELECT o."id", o."createdAt", o."storeId", s."name" AS "store", o."supplierId", sp."name" AS "supplier",
            (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'unit', i."unit", 'bigUnit', i."bigUnit", 'factor', i."conversionFactor",
-              'hasExpiry', i."hasExpiry", 'left', l."qty" - l."receivedQty", 'price', l."unitPrice") ORDER BY i."name")
+              'hasExpiry', i."hasExpiry", 'left', l."qty" - l."receivedQty", 'price', l."unitPrice", 'isDrug', (i."drugId" IS NOT NULL OR COALESCE(i."itemType", '') = 'drug')) ORDER BY i."name")
             FROM "purchase_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id" AND l."qty" > l."receivedQty") AS "lines"
          FROM "purchase_orders" o JOIN "stores" s ON s."id" = o."storeId" JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
          WHERE o."status" IN ('sent', 'partial') AND o."storeId" = ANY($1::uuid[]) ORDER BY o."createdAt" DESC`,
@@ -72,8 +72,9 @@ export class GoodsVoucherController {
         [ids],
       ),
       this.db.query('SELECT "fullName" FROM "users" WHERE "email" = $1', [req.user.email]),
+      this.db.query('SELECT "fromCost", "toCost", "pct", "kind" FROM "pricing_tiers" ORDER BY "fromCost"'),
     ]);
-    return { orders, vouchers, receiver: me[0]?.fullName ?? '' };
+    return { orders, vouchers, tiers, receiver: me[0]?.fullName ?? '' };
   }
 
   @Post()
@@ -90,7 +91,7 @@ export class GoodsVoucherController {
       );
       for (const l of d.lines) {
         const [ol] = await m.query(
-          `SELECT ol.*, i."name", i."hasExpiry", i."conversionFactor" FROM "purchase_order_lines" ol JOIN "inv_items" i ON i."id" = ol."itemId"
+          `SELECT ol.*, i."name", i."hasExpiry", i."conversionFactor", (i."drugId" IS NOT NULL OR COALESCE(i."itemType", '') = 'drug') AS "isDrug" FROM "purchase_order_lines" ol JOIN "inv_items" i ON i."id" = ol."itemId"
            WHERE ol."id" = $1 AND ol."orderId" = $2 FOR UPDATE OF ol`,
           [l.orderLineId, o.id],
         );
@@ -102,13 +103,19 @@ export class GoodsVoucherController {
         if (ol.hasExpiry && !l.expiryDate) throw new BadRequestException(`"${ol.name}": تاريخ الصلاحية مطلوب`);
         if (l.expiryDate && l.expiryDate <= today) throw new BadRequestException(`"${ol.name}": تاريخ الصلاحية لازم يكون في المستقبل`);
         const cost = (l.costType === 'total' ? l.unitCost / l.qty : l.unitCost) / factor;
+        // الدوا سعره يدوي، والمستلزم سعره من الشرائح
+        if (ol.isDrug && !l.unitPrice) throw new BadRequestException(`"${ol.name}": سعر البيع مطلوب للدواء`);
+        if (!ol.isDrug) {
+          const [t] = await m.query('SELECT 1 FROM "pricing_tiers" WHERE "fromCost" <= $1::numeric AND ("toCost" IS NULL OR $1::numeric < "toCost")', [cost.toFixed(4)]);
+          if (!t) throw new BadRequestException(`"${ol.name}": مفيش شريحة تسعير للتكلفة ${cost.toFixed(2)}`);
+        }
         const lineTax = l.taxType === 'percent' ? (cost * qty * l.tax) / 100 : l.tax;
         await m.query('UPDATE "purchase_order_lines" SET "receivedQty" = "receivedQty" + $2 WHERE "id" = $1', [ol.id, qty]);
         await m.query(
           `INSERT INTO "goods_receipt_lines" ("receiptId", "orderLineId", "itemId", "qty", "unitCost", "batchNumber", "expiryDate", "costType", "taxType", "tax", "salePrice", "barcodeCount", "notes")
            VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13)`,
           [g.id, ol.id, ol.itemId, qty, cost.toFixed(4), l.batchNumber ?? '', l.expiryDate ?? null, l.costType, l.taxType, lineTax.toFixed(2),
-            l.unitPrice ? (l.unitPrice / factor).toFixed(4) : null, l.barcodeCount ?? 0, l.notes ?? null],
+            ol.isDrug ? (l.unitPrice! / factor).toFixed(4) : null, l.barcodeCount ?? 0, l.notes ?? null],
         );
       }
       await m.query(

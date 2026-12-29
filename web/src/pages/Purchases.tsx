@@ -33,9 +33,12 @@ export default function Purchases() {
       if (!expiryDate) return;
       body.expiryDate = expiryDate;
     }
-    const price = prompt('سعر البيع للوحدة');
-    if (price === null || price.trim() === '' || Number.isNaN(Number(price))) return;
-    body.salePrice = Number(price);
+    // المستلزم سعره بيتحسب من الشرائح في السيرفر
+    if (o.drugId) {
+      const price = prompt('سعر البيع للوحدة');
+      if (price === null || !(Number(price) > 0)) return;
+      body.salePrice = Number(price);
+    }
     act(() => api.patch(`/purchases/${o.id}/receive`, body));
   }
 

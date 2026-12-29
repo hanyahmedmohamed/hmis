@@ -1,0 +1,127 @@
+diff --git a/api/src/billing/shares.spec.ts b/api/src/billing/shares.spec.ts
+index e6ef2b6..34c929b 100644
+--- a/api/src/billing/shares.spec.ts
++++ b/api/src/billing/shares.spec.ts
+@@ -27,3 +27,8 @@ describe('splitShares', () => {
+     expect(splitShares(lines, [r({ type: 'pct', value: 50 })]).company).toEqual([15000, 5000, 2000]);
+   });
+ });
++
++it('الصنف المستثنى على المريض كله حتى لو الزيارة ليها نسبة', () => {
++  const r = splitShares([{ quantity: 1, unitCents: 1000, excluded: true }, { quantity: 1, unitCents: 1000 }], [], undefined, 20);
++  expect(r.company).toEqual([0, 800]);
++});
+diff --git a/api/src/billing/shares.ts b/api/src/billing/shares.ts
+index 8cd277a..b679de5 100644
+--- a/api/src/billing/shares.ts
++++ b/api/src/billing/shares.ts
+@@ -6,6 +6,7 @@ export interface ShareLine {
+   quantity: number; unitCents: number; category?: string; serviceId?: string | null;
+   id?: string; parentId?: string | null; key?: string; feeOf?: string;
+   copayType?: string | null; copayValue?: string | number | null;
++  excluded?: boolean; // صنف مستثنى: المريض بيدفعه كله
+ }
+ export interface Rule { category: string | null; serviceId: string | null; type: string | null; value: string | number | null; maxCompany: string | number | null }
+ export interface Used { total: number; byCategory: Record<string, number> }
+@@ -40,7 +41,7 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
+ 
+   for (const b of bases) {
+     const category = b.l.category ?? '';
+-    const own = b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
++    const own = b.l.excluded ? { type: 'pct', value: 100 } : b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
+     const rule = own
+       ?? (visitPct != null ? { type: 'pct', value: visitPct } : null)
+       ?? rules.find((r) => r.serviceId && r.serviceId === b.l.serviceId && r.type)
+@@ -104,5 +105,12 @@ export async function companyShares(m: EntityManager, companyId: string | null,
+     const [e] = await m.query('SELECT "copayPct" FROM "visits" WHERE "id" = $1 UNION ALL SELECT "copayPct" FROM "admissions" WHERE "id" = $1', [encounterId]);
+     pct = e?.copayPct == null ? null : Number(e.copayPct);
+   }
+-  return { name: co.name as string, ...splitShares(lines, rules, used, pct) };
++  // الأصناف المستثنية: أوردرات المخزن، والعهد، والروشتات
++  const excluded: { id: string }[] = await m.query(
++    `SELECT l."id"::text AS "id" FROM "patient_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE i."excluded" AND l."id"::text = ANY($1::text[])
++     UNION SELECT s."id"::text FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId" WHERE i."excluded" AND s."id"::text = ANY($1::text[])
++     UNION SELECT it."id"::text FROM "prescription_items" it JOIN "inv_items" i ON i."drugId" = it."drugId" WHERE i."excluded" AND it."id"::text = ANY($1::text[])`,
++    [lines.map((l) => l.id).filter(Boolean)]);
++  const out = new Set(excluded.map((x) => x.id));
++  return { name: co.name as string, ...splitShares(lines.map((l) => ({ ...l, excluded: !!l.id && out.has(l.id) })), rules, used, pct) };
+ }
+diff --git a/api/src/billing/unbilled.ts b/api/src/billing/unbilled.ts
+index 626b827..e53df7b 100644
+--- a/api/src/billing/unbilled.ts
++++ b/api/src/billing/unbilled.ts
+@@ -1,11 +1,11 @@
+ import { EntityManager } from 'typeorm';
+ import { toCents } from '../common/rules';
+ 
+-export interface BillLine { description: string; quantity: number; unitCents: number; serviceId?: string | null; id?: string; parentId?: string | null; category?: string; feeOf?: string; copayType?: string | null; copayValue?: string | null }
++export interface BillLine { description: string; quantity: number; unitCents: number; serviceId?: string | null; id?: string; parentId?: string | null; category?: string; feeOf?: string; copayType?: string | null; copayValue?: string | null; excluded?: boolean }
+ type Ref = { admissionId: string } | { visitId: string };
+-type Row = { category?: string; copayType?: string | null; copayValue?: string | null; serviceId?: string | null; parentId?: string | null; id: string; description: string; qty: number; price: string };
++type Row = { excluded?: boolean; category?: string; copayType?: string | null; copayValue?: string | null; serviceId?: string | null; parentId?: string | null; id: string; description: string; qty: number; price: string };
+ 
+-const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price), serviceId: r.serviceId, id: r.id, parentId: r.parentId, category: r.category, copayType: r.copayType, copayValue: r.copayValue,
++const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price), serviceId: r.serviceId, id: r.id, parentId: r.parentId, category: r.category, excluded: r.excluded, copayType: r.copayType, copayValue: r.copayValue,
+   feeOf: r.parentId && Number(r.price) > 0 ? r.parentId : undefined });
+ 
+ // كل اللي اتحمل على الدخول أو الزيارة: الخدمات، وأدوية ومستلزمات المخزن، وروشتات الزيارة
+@@ -26,14 +26,14 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
+   );
+   const qty = billed ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty" - l."invoicedQty"';
+   const supplies: (Row & { drug: boolean })[] = await m.query(
+-    `SELECT l."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", ${qty} AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price", (i."drugId" IS NOT NULL) AS "drug"
++    `SELECT l."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", ${qty} AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price", (i."drugId" IS NOT NULL) AS "drug", i."excluded"
+      FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+      WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
+     [id],
+   );
+   // المستهلك من عهد الأطباء على المريض بيتحاسب مع المستلزمات
+   const custody: Row[] = await m.query(
+-    `SELECT s."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", s."qty", COALESCE(s."unitPrice", i."salePrice") AS "price"
++    `SELECT s."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", s."qty", COALESCE(s."unitPrice", i."salePrice") AS "price", i."excluded"
+      FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+      WHERE s.${col} = $1 AND s."type" = 'consume' AND s."status" = 'done' AND s."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
+      ORDER BY i."name" FOR UPDATE OF s`,
+diff --git a/api/src/wards/wards.service.ts b/api/src/wards/wards.service.ts
+index 162842e..f7f431b 100644
+--- a/api/src/wards/wards.service.ts
++++ b/api/src/wards/wards.service.ts
+@@ -48,7 +48,7 @@ export class WardsService implements OnModuleInit {
+            UNION ALL
+            SELECT c."itemId", s."qty", s."unitPrice" FROM "custody_settlements" s JOIN "custody_lines" c ON c."id" = s."lineId"
+            WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
+-         ) x JOIN "inv_items" i ON i."id" = x."itemId" GROUP BY 1`,
++         ) x JOIN "inv_items" i ON i."id" = x."itemId" WHERE NOT i."excluded" GROUP BY 1`,
+         [admission.id],
+       );
+       const extra = [];
+@@ -72,7 +72,7 @@ export class WardsService implements OnModuleInit {
+     // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
+     const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
+     const fixed = [...r.lines]; // الإقامة والعملية، من غير الخدمات والمنصرف
+-    const added = [...coverIncluded(items.charges, ops), ...(op ? [] : items.supplies)];
++    const added = [...coverIncluded(items.charges, ops), ...(op ? items.supplies.filter((s) => s.excluded) : items.supplies)];
+     r.lines.push(...added);
+     r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
+     return { ...r, fixed, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
+@@ -124,15 +124,17 @@ export class WardsService implements OnModuleInit {
+ 
+     // مع العملية المنصرف داخل سعرها، والزيادة عن الحد موجودة في سطور العملية
+     const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
+-    const supplies = admission.operation?.length ? '' : `
++    // مع العملية بيظهر المستثنى بس
++    const onlyExcluded = admission.operation?.length ? 'AND i."excluded"' : '';
++    const supplies = `
+        UNION ALL
+        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, COALESCE(l."unitPrice", i."salePrice"), NULL::uuid, l."id", NULL::uuid
+        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+-       WHERE o."admissionId" = $1 AND ${supplyQty} > 0
++       WHERE o."admissionId" = $1 AND ${supplyQty} > 0 ${onlyExcluded}
+        UNION ALL
+        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", COALESCE(s."unitPrice", i."salePrice"), NULL::uuid, s."id", NULL::uuid
+        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+-       WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
++       WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done' ${onlyExcluded}`;
+     const items = await db.query(
+       `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid", x."serviceId", x."id", x."parentId"
+        FROM (

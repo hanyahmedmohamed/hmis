@@ -15,7 +15,7 @@ export class OrderDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
 }
 export class ReceiveDto {
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) salePrice: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) salePrice?: number;
   @IsOptional() @IsString() batchNumber?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expiryDate?: string;
 }
@@ -77,6 +77,7 @@ export class PurchasesController {
       if (!rows.length) throw new BadRequestException('لازم الأمر يتعتمد الأول');
       const o = rows[0];
       if (o.drugId) {
+        if (!d.salePrice) throw new BadRequestException('سعر البيع مطلوب للدواء');
         if (!d.expiryDate) throw new BadRequestException('اكتب تاريخ الصلاحية');
         if (d.expiryDate <= new Date().toISOString().slice(0, 10)) throw new BadRequestException('تاريخ الصلاحية لازم يكون في المستقبل');
         const [item] = await m.query('SELECT "id" FROM "inv_items" WHERE "drugId" = $1', [o.drugId]);
@@ -88,7 +89,11 @@ export class PurchasesController {
         const [main] = await m.query('SELECT "id" FROM "stores" WHERE "isMain"');
         if (!main) throw new BadRequestException('مفيش مخزن رئيسي');
         await this.stock.move(m, { storeId: main.id, itemId: o.itemId, qty: o.qty, type: 'receipt', unitCost: Number(o.unitCost), batchNumber: d.batchNumber, expiryDate: d.expiryDate ?? null, refType: 'order', refId: o.id, byUser: req.user.email });
-        await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [o.itemId, d.salePrice]);
+        // المستلزم سعره من الشرائح
+        const [p] = await m.query(`SELECT round(CASE WHEN "kind" = 'markup' THEN $1::numeric * (1 + "pct" / 100) ELSE $1::numeric * "pct" / 100 END, 2) AS "price"
+          FROM "pricing_tiers" WHERE "fromCost" <= $1::numeric AND ("toCost" IS NULL OR $1::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1`, [o.unitCost]);
+        if (!p) throw new BadRequestException('مفيش شريحة تسعير للتكلفة دي');
+        await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [o.itemId, p.price]);
         await m.query(`INSERT INTO "inv_moves" ("itemId", "type", "qty", "unitCost", "supplierId", "byUser") VALUES ($1, 'in', $2, $3, $4, $5)`, [o.itemId, o.qty, o.unitCost, o.supplierId, req.user.email]);
       }
     });

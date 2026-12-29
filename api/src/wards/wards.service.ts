@@ -48,7 +48,7 @@ export class WardsService implements OnModuleInit {
            UNION ALL
            SELECT c."itemId", s."qty", s."unitPrice" FROM "custody_settlements" s JOIN "custody_lines" c ON c."id" = s."lineId"
            WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'
-         ) x JOIN "inv_items" i ON i."id" = x."itemId" GROUP BY 1`,
+         ) x JOIN "inv_items" i ON i."id" = x."itemId" WHERE NOT i."excluded" GROUP BY 1`,
         [admission.id],
       );
       const extra = [];
@@ -72,7 +72,7 @@ export class WardsService implements OnModuleInit {
     // الخدمات المحمّلة على المريض، والأدوية والمستلزمات (في العملية بتتحسب الزيادة عن الحد بس، فوق)
     const items = await patientItems(db, { admissionId: admission.id }, !!admission.dischargedAt);
     const fixed = [...r.lines]; // الإقامة والعملية، من غير الخدمات والمنصرف
-    const added = [...coverIncluded(items.charges, ops), ...(op ? [] : items.supplies)];
+    const added = [...coverIncluded(items.charges, ops), ...(op ? items.supplies.filter((s) => s.excluded) : items.supplies)];
     r.lines.push(...added);
     r.totalCents += added.reduce((s, l) => s + l.quantity * l.unitCents, 0);
     return { ...r, fixed, usage, totalCents: r.totalCents + carried, markBilled: items.markBilled };
@@ -124,15 +124,17 @@ export class WardsService implements OnModuleInit {
 
     // مع العملية المنصرف داخل سعرها، والزيادة عن الحد موجودة في سطور العملية
     const supplyQty = out ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty"';
-    const supplies = admission.operation?.length ? '' : `
+    // مع العملية بيظهر المستثنى بس
+    const onlyExcluded = admission.operation?.length ? 'AND i."excluded"' : '';
+    const supplies = `
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", o."createdAt", ${supplyQty}, COALESCE(l."unitPrice", i."salePrice"), NULL::uuid, l."id", NULL::uuid
        FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
-       WHERE o."admissionId" = $1 AND ${supplyQty} > 0
+       WHERE o."admissionId" = $1 AND ${supplyQty} > 0 ${onlyExcluded}
        UNION ALL
        SELECT CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."code", i."name", s."createdAt", s."qty", COALESCE(s."unitPrice", i."salePrice"), NULL::uuid, s."id", NULL::uuid
        FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
-       WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done'`;
+       WHERE s."admissionId" = $1 AND s."type" = 'consume' AND s."status" = 'done' ${onlyExcluded}`;
     const items = await db.query(
       `SELECT COALESCE(NULLIF(cat."nameEn", ''), x."department") AS "department", x."code", x."name", x."date", x."qty", x."unitPrice", false AS "paid", x."serviceId", x."id", x."parentId"
        FROM (

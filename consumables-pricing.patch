@@ -1,0 +1,148 @@
+diff --git a/api/src/inventory/goods-voucher.controller.ts b/api/src/inventory/goods-voucher.controller.ts
+index b8415cb..40072dc 100644
+--- a/api/src/inventory/goods-voucher.controller.ts
++++ b/api/src/inventory/goods-voucher.controller.ts
+@@ -55,11 +55,11 @@ export class GoodsVoucherController {
+   @Get('options')
+   async options(@Req() req: U) {
+     const ids = await this.storeIds(req.user);
+-    const [orders, vouchers, me] = await Promise.all([
++    const [orders, vouchers, me, tiers] = await Promise.all([
+       this.db.query(
+         `SELECT o."id", o."createdAt", o."storeId", s."name" AS "store", o."supplierId", sp."name" AS "supplier",
+            (SELECT json_agg(json_build_object('id', l."id", 'item', i."name", 'unit', i."unit", 'bigUnit', i."bigUnit", 'factor', i."conversionFactor",
+-              'hasExpiry', i."hasExpiry", 'left', l."qty" - l."receivedQty", 'price', l."unitPrice") ORDER BY i."name")
++              'hasExpiry', i."hasExpiry", 'left', l."qty" - l."receivedQty", 'price', l."unitPrice", 'isDrug', (i."drugId" IS NOT NULL OR COALESCE(i."itemType", '') = 'drug')) ORDER BY i."name")
+             FROM "purchase_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE l."orderId" = o."id" AND l."qty" > l."receivedQty") AS "lines"
+          FROM "purchase_orders" o JOIN "stores" s ON s."id" = o."storeId" JOIN "inv_suppliers" sp ON sp."id" = o."supplierId"
+          WHERE o."status" IN ('sent', 'partial') AND o."storeId" = ANY($1::uuid[]) ORDER BY o."createdAt" DESC`,
+@@ -72,8 +72,9 @@ export class GoodsVoucherController {
+         [ids],
+       ),
+       this.db.query('SELECT "fullName" FROM "users" WHERE "email" = $1', [req.user.email]),
++      this.db.query('SELECT "fromCost", "toCost", "pct", "kind" FROM "pricing_tiers" ORDER BY "fromCost"'),
+     ]);
+-    return { orders, vouchers, receiver: me[0]?.fullName ?? '' };
++    return { orders, vouchers, tiers, receiver: me[0]?.fullName ?? '' };
+   }
+ 
+   @Post()
+@@ -90,7 +91,7 @@ export class GoodsVoucherController {
+       );
+       for (const l of d.lines) {
+         const [ol] = await m.query(
+-          `SELECT ol.*, i."name", i."hasExpiry", i."conversionFactor" FROM "purchase_order_lines" ol JOIN "inv_items" i ON i."id" = ol."itemId"
++          `SELECT ol.*, i."name", i."hasExpiry", i."conversionFactor", (i."drugId" IS NOT NULL OR COALESCE(i."itemType", '') = 'drug') AS "isDrug" FROM "purchase_order_lines" ol JOIN "inv_items" i ON i."id" = ol."itemId"
+            WHERE ol."id" = $1 AND ol."orderId" = $2 FOR UPDATE OF ol`,
+           [l.orderLineId, o.id],
+         );
+@@ -102,13 +103,19 @@ export class GoodsVoucherController {
+         if (ol.hasExpiry && !l.expiryDate) throw new BadRequestException(`"${ol.name}": تاريخ الصلاحية مطلوب`);
+         if (l.expiryDate && l.expiryDate <= today) throw new BadRequestException(`"${ol.name}": تاريخ الصلاحية لازم يكون في المستقبل`);
+         const cost = (l.costType === 'total' ? l.unitCost / l.qty : l.unitCost) / factor;
++        // الدوا سعره يدوي، والمستلزم سعره من الشرائح
++        if (ol.isDrug && !l.unitPrice) throw new BadRequestException(`"${ol.name}": سعر البيع مطلوب للدواء`);
++        if (!ol.isDrug) {
++          const [t] = await m.query('SELECT 1 FROM "pricing_tiers" WHERE "fromCost" <= $1::numeric AND ("toCost" IS NULL OR $1::numeric < "toCost")', [cost.toFixed(4)]);
++          if (!t) throw new BadRequestException(`"${ol.name}": مفيش شريحة تسعير للتكلفة ${cost.toFixed(2)}`);
++        }
+         const lineTax = l.taxType === 'percent' ? (cost * qty * l.tax) / 100 : l.tax;
+         await m.query('UPDATE "purchase_order_lines" SET "receivedQty" = "receivedQty" + $2 WHERE "id" = $1', [ol.id, qty]);
+         await m.query(
+           `INSERT INTO "goods_receipt_lines" ("receiptId", "orderLineId", "itemId", "qty", "unitCost", "batchNumber", "expiryDate", "costType", "taxType", "tax", "salePrice", "barcodeCount", "notes")
+            VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13)`,
+           [g.id, ol.id, ol.itemId, qty, cost.toFixed(4), l.batchNumber ?? '', l.expiryDate ?? null, l.costType, l.taxType, lineTax.toFixed(2),
+-            l.unitPrice ? (l.unitPrice / factor).toFixed(4) : null, l.barcodeCount ?? 0, l.notes ?? null],
++            ol.isDrug ? (l.unitPrice! / factor).toFixed(4) : null, l.barcodeCount ?? 0, l.notes ?? null],
+         );
+       }
+       await m.query(
+diff --git a/api/src/inventory/purchase-orders.controller.ts b/api/src/inventory/purchase-orders.controller.ts
+index 416fd73..1e1cb9f 100644
+--- a/api/src/inventory/purchase-orders.controller.ts
++++ b/api/src/inventory/purchase-orders.controller.ts
+@@ -151,10 +151,11 @@ export class PurchaseOrdersController {
+         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
+         const batch = await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
+         await m.query('UPDATE "goods_receipt_lines" SET "batchNumber" = $2 WHERE "id" = $1', [l.id, batch]);
+-        // سعر البيع المكتوب في إذن الإضافة له الأولوية على الشرائح
+-        const price = l.salePrice !== null ? Number(l.salePrice) : await this.priceFor(m, cost);
++        // الدوا بسعره المكتوب في الإذن، والمستلزم بالشرائح
++        const [i] = await m.query(`SELECT ("drugId" IS NOT NULL OR COALESCE("itemType", '') = 'drug') AS "isDrug" FROM "inv_items" WHERE "id" = $1`, [l.itemId]);
++        const price = i.isDrug ? (l.salePrice !== null ? Number(l.salePrice) : null) : await this.priceFor(m, cost);
+         if (price !== null) await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);
+-        if (l.salePrice !== null) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [l.itemId, price]);
++        if (i.isDrug && price !== null) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [l.itemId, price]);
+       }
+       await m.query(`UPDATE "goods_receipts" SET "status" = 'approved', "decidedBy" = $2 WHERE "id" = $1`, [id, req.user.email]);
+     });
+diff --git a/api/src/inventory/stock.service.ts b/api/src/inventory/stock.service.ts
+index e572653..f6722eb 100644
+--- a/api/src/inventory/stock.service.ts
++++ b/api/src/inventory/stock.service.ts
+@@ -77,7 +77,7 @@ export class StockService {
+       await m.query(
+         `UPDATE "inv_items" i SET "salePrice" = round(CASE WHEN t."kind" = 'markup' THEN $2::numeric * (1 + t."pct" / 100) ELSE $2::numeric * t."pct" / 100 END, 2)
+          FROM (SELECT "pct", "kind" FROM "pricing_tiers" WHERE "fromCost" <= $2::numeric AND ("toCost" IS NULL OR $2::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1) t
+-         WHERE i."id" = $1 AND i."salePrice" = 0`,
++         WHERE i."id" = $1 AND i."salePrice" = 0 AND i."drugId" IS NULL AND COALESCE(i."itemType", '') <> 'drug'`,
+         [l.itemId, l.unitCost]);
+     }
+     await m.query(
+diff --git a/web/src/pages/GoodsVoucher.tsx b/web/src/pages/GoodsVoucher.tsx
+index de1cb77..3ee7bdd 100644
+--- a/web/src/pages/GoodsVoucher.tsx
++++ b/web/src/pages/GoodsVoucher.tsx
+@@ -3,7 +3,8 @@ import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
+ import { Link } from 'react-router-dom';
+ import { api } from '../api';
+ 
+-interface PoLine { id: string; item: string; unit: string; bigUnit: string | null; factor: number; hasExpiry: boolean; left: number; price: string }
++interface PoLine { id: string; item: string; unit: string; bigUnit: string | null; factor: number; hasExpiry: boolean; left: number; price: string; isDrug: boolean }
++interface Tier { fromCost: string; toCost: string | null; pct: string; kind: 'markup' | 'percent' }
+ interface Order { id: string; createdAt: string; storeId: string; store: string; supplierId: string; supplier: string; lines: PoLine[] | null }
+ interface Voucher { id: string; txNo: string; invoiceNo: string; status: string; attachmentName: string | null; supplier: string; store: string }
+ interface Row { key: number; orderLineId: string; unit: 'small' | 'big'; qty: string; expiryDate: string; batchNumber: string; unitCost: string; costType: 'unit' | 'total'; tax: string; taxType: 'value' | 'percent'; unitPrice: string; barcodeCount: string; notes: string }
+@@ -22,6 +23,7 @@ const STATUS: Record<string, string> = { pending: 'مستني اعتماد ال
+ 
+ export default function GoodsVoucher() {
+   const [orders, setOrders] = useState<Order[]>([]);
++  const [tiers, setTiers] = useState<Tier[]>([]);
+   const [vouchers, setVouchers] = useState<Voucher[]>([]);
+   const [supplierId, setSupplierId] = useState('');
+   const [storeId, setStoreId] = useState('');
+@@ -34,7 +36,7 @@ export default function GoodsVoucher() {
+   const [busy, setBusy] = useState(false);
+ 
+   const load = () => api.get('/goods-vouchers/options').then((r) => {
+-    setOrders(r.data.orders); setVouchers(r.data.vouchers);
++    setOrders(r.data.orders); setVouchers(r.data.vouchers); setTiers(r.data.tiers);
+     setHead((h) => ({ ...h, receiver: h.receiver || r.data.receiver }));
+   }).catch((e) => setMsg(errMsg(e)));
+   useEffect(() => { load(); }, []);
+@@ -48,6 +50,14 @@ export default function GoodsVoucher() {
+   const totalTax = rows.reduce((s, r) => s + lineTax(r), 0);
+   const total = totalCost + totalTax + num(head.additionalAmount);
+ 
++  // سعر الوحدة الصغرى للمستلزم حسب الشريحة
++  const tierPrice = (r: Row, factor: number) => {
++    const cost = (r.costType === 'total' ? num(r.unitCost) / (num(r.qty) || 1) : num(r.unitCost)) / (r.unit === 'big' ? factor : 1);
++    const t = [...tiers].reverse().find((x) => cost >= Number(x.fromCost) && (x.toCost === null || cost < Number(x.toCost)));
++    if (!r.unitCost || !t) return null;
++    return t.kind === 'markup' ? cost * (1 + Number(t.pct) / 100) : (cost * Number(t.pct)) / 100;
++  };
++
+   async function save(e: FormEvent) {
+     e.preventDefault();
+     setBusy(true); setMsg('');
+@@ -148,7 +158,9 @@ export default function GoodsVoucher() {
+               {text('unitCost', r.costType === 'total' ? 'إجمالي التكلفة *' : 'تكلفة الوحدة *', { type: 'number', min: 0, step: '0.01', required: true })}
+               {choose('taxType', 'Tax Type', [['value', 'قيمة'], ['percent', 'نسبة %']])}
+               {text('tax', 'الضريبة', { type: 'number', min: 0, step: '0.01' })}
+-              {text('unitPrice', 'Unit Price (سعر البيع)', { type: 'number', min: 0, step: '0.01' })}
++              {l?.isDrug
++                ? text('unitPrice', 'سعر البيع *', { type: 'number', min: 0.01, step: '0.01', required: true })
++                : field('سعر بيع الوحدة الصغرى (من الشرائح)', <input readOnly value={l ? tierPrice(r, l.factor)?.toFixed(2) ?? 'مفيش شريحة' : ''} />)}
+               {text('barcodeCount', 'No Of Barcodes', { type: 'number', min: 0, step: 1 })}
+               {text('notes', 'ملاحظات')}
+               <div>إجمالي التكلفة: <b>{money(lineCost(r))}</b><br />الضريبة: <b>{money(lineTax(r))}</b><br />

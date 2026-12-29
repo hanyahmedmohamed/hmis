@@ -3,7 +3,8 @@ import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 
-interface PoLine { id: string; item: string; unit: string; bigUnit: string | null; factor: number; hasExpiry: boolean; left: number; price: string }
+interface PoLine { id: string; item: string; unit: string; bigUnit: string | null; factor: number; hasExpiry: boolean; left: number; price: string; isDrug: boolean }
+interface Tier { fromCost: string; toCost: string | null; pct: string; kind: 'markup' | 'percent' }
 interface Order { id: string; createdAt: string; storeId: string; store: string; supplierId: string; supplier: string; lines: PoLine[] | null }
 interface Voucher { id: string; txNo: string; invoiceNo: string; status: string; attachmentName: string | null; supplier: string; store: string }
 interface Row { key: number; orderLineId: string; unit: 'small' | 'big'; qty: string; expiryDate: string; batchNumber: string; unitCost: string; costType: 'unit' | 'total'; tax: string; taxType: 'value' | 'percent'; unitPrice: string; barcodeCount: string; notes: string }
@@ -22,6 +23,7 @@ const STATUS: Record<string, string> = { pending: 'مستني اعتماد ال�
 
 export default function GoodsVoucher() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [tiers, setTiers] = useState<Tier[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [supplierId, setSupplierId] = useState('');
   const [storeId, setStoreId] = useState('');
@@ -34,7 +36,7 @@ export default function GoodsVoucher() {
   const [busy, setBusy] = useState(false);
 
   const load = () => api.get('/goods-vouchers/options').then((r) => {
-    setOrders(r.data.orders); setVouchers(r.data.vouchers);
+    setOrders(r.data.orders); setVouchers(r.data.vouchers); setTiers(r.data.tiers);
     setHead((h) => ({ ...h, receiver: h.receiver || r.data.receiver }));
   }).catch((e) => setMsg(errMsg(e)));
   useEffect(() => { load(); }, []);
@@ -47,6 +49,14 @@ export default function GoodsVoucher() {
   const totalCost = rows.reduce((s, r) => s + lineCost(r), 0);
   const totalTax = rows.reduce((s, r) => s + lineTax(r), 0);
   const total = totalCost + totalTax + num(head.additionalAmount);
+
+  // سعر الوحدة الصغرى للمستلزم حسب الشريحة
+  const tierPrice = (r: Row, factor: number) => {
+    const cost = (r.costType === 'total' ? num(r.unitCost) / (num(r.qty) || 1) : num(r.unitCost)) / (r.unit === 'big' ? factor : 1);
+    const t = [...tiers].reverse().find((x) => cost >= Number(x.fromCost) && (x.toCost === null || cost < Number(x.toCost)));
+    if (!r.unitCost || !t) return null;
+    return t.kind === 'markup' ? cost * (1 + Number(t.pct) / 100) : (cost * Number(t.pct)) / 100;
+  };
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -148,7 +158,9 @@ export default function GoodsVoucher() {
               {text('unitCost', r.costType === 'total' ? 'إجمالي التكلفة *' : 'تكلفة الوحدة *', { type: 'number', min: 0, step: '0.01', required: true })}
               {choose('taxType', 'Tax Type', [['value', 'قيمة'], ['percent', 'نسبة %']])}
               {text('tax', 'الضريبة', { type: 'number', min: 0, step: '0.01' })}
-              {text('unitPrice', 'Unit Price (سعر البيع)', { type: 'number', min: 0, step: '0.01' })}
+              {l?.isDrug
+                ? text('unitPrice', 'سعر البيع *', { type: 'number', min: 0.01, step: '0.01', required: true })
+                : field('سعر بيع الوحدة الصغرى (من الشرائح)', <input readOnly value={l ? tierPrice(r, l.factor)?.toFixed(2) ?? 'مفيش شريحة' : ''} />)}
               {text('barcodeCount', 'No Of Barcodes', { type: 'number', min: 0, step: 1 })}
               {text('notes', 'ملاحظات')}
               <div>إجمالي التكلفة: <b>{money(lineCost(r))}</b><br />الضريبة: <b>{money(lineTax(r))}</b><br />

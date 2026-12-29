@@ -1,11 +1,11 @@
 import { EntityManager } from 'typeorm';
 import { toCents } from '../common/rules';
 
-export interface BillLine { description: string; quantity: number; unitCents: number; serviceId?: string | null; id?: string; parentId?: string | null; category?: string; feeOf?: string; copayType?: string | null; copayValue?: string | null }
+export interface BillLine { description: string; quantity: number; unitCents: number; serviceId?: string | null; id?: string; parentId?: string | null; category?: string; feeOf?: string; copayType?: string | null; copayValue?: string | null; excluded?: boolean }
 type Ref = { admissionId: string } | { visitId: string };
-type Row = { category?: string; copayType?: string | null; copayValue?: string | null; serviceId?: string | null; parentId?: string | null; id: string; description: string; qty: number; price: string };
+type Row = { excluded?: boolean; category?: string; copayType?: string | null; copayValue?: string | null; serviceId?: string | null; parentId?: string | null; id: string; description: string; qty: number; price: string };
 
-const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price), serviceId: r.serviceId, id: r.id, parentId: r.parentId, category: r.category, copayType: r.copayType, copayValue: r.copayValue,
+const toLine = (r: Row): BillLine => ({ description: r.description, quantity: r.qty, unitCents: toCents(r.price), serviceId: r.serviceId, id: r.id, parentId: r.parentId, category: r.category, excluded: r.excluded, copayType: r.copayType, copayValue: r.copayValue,
   feeOf: r.parentId && Number(r.price) > 0 ? r.parentId : undefined });
 
 // كل اللي اتحمل على الدخول أو الزيارة: الخدمات، وأدوية ومستلزمات المخزن، وروشتات الزيارة
@@ -26,14 +26,14 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
   );
   const qty = billed ? 'l."invoicedQty"' : 'l."dispensedQty" - l."returnedQty" - l."invoicedQty"';
   const supplies: (Row & { drug: boolean })[] = await m.query(
-    `SELECT l."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", ${qty} AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price", (i."drugId" IS NOT NULL) AS "drug"
+    `SELECT l."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", ${qty} AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price", (i."drugId" IS NOT NULL) AS "drug", i."excluded"
      FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
      WHERE o.${col} = $1 AND ${qty} > 0 ORDER BY i."name" FOR UPDATE OF l`,
     [id],
   );
   // المستهلك من عهد الأطباء على المريض بيتحاسب مع المستلزمات
   const custody: Row[] = await m.query(
-    `SELECT s."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", s."qty", COALESCE(s."unitPrice", i."salePrice") AS "price"
+    `SELECT s."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name" AS "description", s."qty", COALESCE(s."unitPrice", i."salePrice") AS "price", i."excluded"
      FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
      WHERE s.${col} = $1 AND s."type" = 'consume' AND s."status" = 'done' AND s."invoiceId" IS ${billed ? 'NOT NULL' : 'NULL'}
      ORDER BY i."name" FOR UPDATE OF s`,

@@ -27,3 +27,8 @@ describe('splitShares', () => {
     expect(splitShares(lines, [r({ type: 'pct', value: 50 })]).company).toEqual([15000, 5000, 2000]);
   });
 });
+
+it('الصنف المستثنى على المريض كله حتى لو الزيارة ليها نسبة', () => {
+  const r = splitShares([{ quantity: 1, unitCents: 1000, excluded: true }, { quantity: 1, unitCents: 1000 }], [], undefined, 20);
+  expect(r.company).toEqual([0, 800]);
+});

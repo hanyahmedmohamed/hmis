@@ -6,6 +6,7 @@ export interface ShareLine {
   quantity: number; unitCents: number; category?: string; serviceId?: string | null;
   id?: string; parentId?: string | null; key?: string; feeOf?: string;
   copayType?: string | null; copayValue?: string | number | null;
+  excluded?: boolean; // صنف مستثنى: المريض بيدفعه كله
 }
 export interface Rule { category: string | null; serviceId: string | null; type: string | null; value: string | number | null; maxCompany: string | number | null }
 export interface Used { total: number; byCategory: Record<string, number> }
@@ -40,7 +41,7 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
 
   for (const b of bases) {
     const category = b.l.category ?? '';
-    const own = b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
+    const own = b.l.excluded ? { type: 'pct', value: 100 } : b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
     const rule = own
       ?? (visitPct != null ? { type: 'pct', value: visitPct } : null)
       ?? rules.find((r) => r.serviceId && r.serviceId === b.l.serviceId && r.type)
@@ -104,5 +105,12 @@ export async function companyShares(m: EntityManager, companyId: string | null, 
     const [e] = await m.query('SELECT "copayPct" FROM "visits" WHERE "id" = $1 UNION ALL SELECT "copayPct" FROM "admissions" WHERE "id" = $1', [encounterId]);
     pct = e?.copayPct == null ? null : Number(e.copayPct);
   }
-  return { name: co.name as string, ...splitShares(lines, rules, used, pct) };
+  // الأصناف المستثنية: أوردرات المخزن، والعهد، والروشتات
+  const excluded: { id: string }[] = await m.query(
+    `SELECT l."id"::text AS "id" FROM "patient_order_lines" l JOIN "inv_items" i ON i."id" = l."itemId" WHERE i."excluded" AND l."id"::text = ANY($1::text[])
+     UNION SELECT s."id"::text FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId" WHERE i."excluded" AND s."id"::text = ANY($1::text[])
+     UNION SELECT it."id"::text FROM "prescription_items" it JOIN "inv_items" i ON i."drugId" = it."drugId" WHERE i."excluded" AND it."id"::text = ANY($1::text[])`,
+    [lines.map((l) => l.id).filter(Boolean)]);
+  const out = new Set(excluded.map((x) => x.id));
+  return { name: co.name as string, ...splitShares(lines.map((l) => ({ ...l, excluded: !!l.id && out.has(l.id) })), rules, used, pct) };
 }

@@ -151,10 +151,11 @@ export class PurchaseOrdersController {
         await m.query('UPDATE "goods_receipt_lines" SET "unitCost" = $2 WHERE "id" = $1', [l.id, cost]);
         const batch = await this.stock.move(m, { storeId: o.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: cost, expiryDate: l.expiryDate, refType: 'goods_receipt', refId: id, byUser: req.user.email });
         await m.query('UPDATE "goods_receipt_lines" SET "batchNumber" = $2 WHERE "id" = $1', [l.id, batch]);
-        // سعر البيع المكتوب في إذن الإضافة له الأولوية على الشرائح
-        const price = l.salePrice !== null ? Number(l.salePrice) : await this.priceFor(m, cost);
+        // الدوا بسعره المكتوب في الإذن، والمستلزم بالشرائح
+        const [i] = await m.query(`SELECT ("drugId" IS NOT NULL OR COALESCE("itemType", '') = 'drug') AS "isDrug" FROM "inv_items" WHERE "id" = $1`, [l.itemId]);
+        const price = i.isDrug ? (l.salePrice !== null ? Number(l.salePrice) : null) : await this.priceFor(m, cost);
         if (price !== null) await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);
-        if (l.salePrice !== null) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [l.itemId, price]);
+        if (i.isDrug && price !== null) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [l.itemId, price]);
       }
       await m.query(`UPDATE "goods_receipts" SET "status" = 'approved', "decidedBy" = $2 WHERE "id" = $1`, [id, req.user.email]);
     });

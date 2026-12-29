@@ -77,7 +77,7 @@ export class StockService {
       await m.query(
         `UPDATE "inv_items" i SET "salePrice" = round(CASE WHEN t."kind" = 'markup' THEN $2::numeric * (1 + t."pct" / 100) ELSE $2::numeric * t."pct" / 100 END, 2)
          FROM (SELECT "pct", "kind" FROM "pricing_tiers" WHERE "fromCost" <= $2::numeric AND ("toCost" IS NULL OR $2::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1) t
-         WHERE i."id" = $1 AND i."salePrice" = 0`,
+         WHERE i."id" = $1 AND i."salePrice" = 0 AND i."drugId" IS NULL AND COALESCE(i."itemType", '') <> 'drug'`,
         [l.itemId, l.unitCost]);
     }
     await m.query(
