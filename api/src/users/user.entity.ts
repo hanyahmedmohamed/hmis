@@ -1,5 +1,6 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { Role } from './role.enum';
+import { UserGroup } from './user-group.entity';
 
 @Entity('users')
 export class User {
@@ -26,6 +27,29 @@ export class User {
 
 @Column({ type: 'text', array: true, default: () => "'{}'" })
   permissions: string[];
+
+  @Column({ type: 'varchar', unique: true, nullable: true })
+  username: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  nameEn: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  nameAr: string | null;
+
+  // بريد التواصل. عمود email فوق ثابت لأن باقي النظام بيعرف المستخدم بيه
+  @Column({ type: 'varchar', nullable: true })
+  contactEmail: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  notes: string | null;
+
+  @ManyToOne(() => UserGroup, { nullable: true })
+  @JoinColumn({ name: 'groupId' })
+  group?: UserGroup | null;
 
   @CreateDateColumn()
   createdAt: Date;

@@ -6,7 +6,7 @@ import { useAuth } from '../AuthContext';
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -16,10 +16,10 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      await login(email, password);
+      await login(username, password);
       navigate('/');
     } catch {
-      setError('الإيميل أو الباسورد غلط');
+      setError('اسم المستخدم أو الباسورد غلط');
     } finally {
       setLoading(false);
     }
@@ -49,11 +49,12 @@ export default function Login() {
       >
         <h2 style={{ marginTop: 0, textAlign: 'center' }}>نظام إدارة المستشفى</h2>
 
-        <label>الإيميل</label>
+        <label>اسم المستخدم أو الإيميل</label>
         <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          type="text"
+          autoComplete="username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           required
           style={{ width: '100%', padding: 8, margin: '6px 0 14px', boxSizing: 'border-box' }}
         />

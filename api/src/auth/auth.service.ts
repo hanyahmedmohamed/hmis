@@ -37,12 +37,12 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.usersService.findByEmailWithPassword(dto.email);
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('الإيميل أو الباسورد غلط');
+    const user = await this.usersService.findByLoginWithPassword(dto.username);
+    if (!user || !(await this.usersService.canSignIn(user))) {
+      throw new UnauthorizedException('اسم المستخدم أو الباسورد غلط');
     }
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!ok) throw new UnauthorizedException('الإيميل أو الباسورد غلط');
+    if (!ok) throw new UnauthorizedException('اسم المستخدم أو الباسورد غلط');
 
     return {
       ...(await this.issueTokens(user)),
@@ -68,7 +68,7 @@ export class AuthService {
     }
 
     const user = await this.usersService.findByIdWithRefresh(sub);
-    if (!user || !user.isActive || !user.refreshTokenHash) {
+    if (!user || !(await this.usersService.canSignIn(user)) || !user.refreshTokenHash) {
       throw new UnauthorizedException();
     }
     const match = safeEqual(sha256(refreshToken), user.refreshTokenHash);

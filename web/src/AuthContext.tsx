@@ -14,7 +14,7 @@ interface AuthContextValue {
   permissions: string[];
   ready: boolean;
   can: (permission: string) => boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -57,8 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
-  async function login(email: string, password: string) {
-    const res = await api.post('/auth/login', { email, password });
+  async function login(username: string, password: string) {
+    const res = await api.post('/auth/login', { username, password });
     localStorage.setItem('token', res.data.accessToken);
     localStorage.setItem('refreshToken', res.data.refreshToken);
     localStorage.setItem('user', JSON.stringify(res.data.user));

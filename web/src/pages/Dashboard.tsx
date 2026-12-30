@@ -91,6 +91,8 @@ export default function Dashboard() {
     [
       'الموظفين',
       [
+        ['/users', 'المستخدمين', admin],
+        ['/user-groups', 'مجموعات المستخدمين', admin],
         ...Object.entries(hrTypes).map(([k, v]) => [`/hr/${k}`, v.label, can('employees.manage')] as [string, string, boolean]),
         ['/employee-file', 'ملف الموظف (إضافة وتعديل)', can('employees.manage')],
         ['/hr/approvals', 'الإعتمادات', can('employees.manage')],

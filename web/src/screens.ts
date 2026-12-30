@@ -1,5 +1,5 @@
 // شاشات مفتوحة أو ليها حماية خاصة (للأدمن)
-const EXEMPT = ['/', '/stock', '/setup', '/permissions', '/store-permissions', '/reports', '/audit'];
+const EXEMPT = ['/', '/stock', '/setup', '/permissions', '/users', '/user-groups', '/store-permissions', '/reports', '/audit'];
 
 export function canOpen(path: string, can: (p: string) => boolean) {
   const clean = path.replace(/\/+$/, '') || '/';

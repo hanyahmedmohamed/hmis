@@ -39,6 +39,8 @@ import Surgery from './pages/Surgery';
 import Reports from './pages/Reports';
 import Attendance from './pages/Attendance';
 import Permissions from './pages/Permissions';
+import Users from './pages/Users';
+import UserGroups from './pages/UserGroups';
 import Payroll from './pages/Payroll';
 import Employees from './pages/Employees';
 import AttendanceReport from './pages/AttendanceReport';
@@ -122,6 +124,8 @@ export default function App() {
         
           <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
           <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
+          <Route path="/users" element={<Protected adminOnly><Users /></Protected>} />
+          <Route path="/user-groups" element={<Protected adminOnly><UserGroups /></Protected>} />
           <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />
           <Route path="/attendance/report" element={<Protected any={['attendance.view', 'overtime.approve']}><AttendanceReport /></Protected>} />
           <Route path="/employees" element={<Protected any={['employees.manage', 'schedule.manage']}><Employees /></Protected>} />

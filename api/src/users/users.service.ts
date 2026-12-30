@@ -46,16 +46,27 @@ export class UsersService implements OnModuleInit {
     return result;
   }
 
-  findByEmailWithPassword(email: string) {
+  findByLoginWithPassword(login: string) {
     return this.repo
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
-      .where('u.email = :email', { email: email.toLowerCase() })
+      .where('u.username = :login OR u.email = :login', { login: login.toLowerCase() })
       .getOne();
   }
 
   findById(id: string) {
-    return this.repo.findOne({ where: { id } });
+    return this.repo.findOne({ where: { id }, relations: { group: true } });
+  }
+
+  // الموظف الموقوف في شؤون الموظفين حسابه مايدخلش (ماعدا مدير النظام عشان مايتقفلش برة)
+  async canSignIn(user: Pick<User, 'id' | 'role' | 'isActive'>) {
+    if (!user.isActive) return false;
+    if (user.role === Role.Admin) return true;
+    const rows = await this.repo.query(
+      `SELECT 1 FROM "employees" WHERE "userId" = $1 AND NOT "isActive"`,
+      [user.id],
+    );
+    return rows.length === 0;
   }
 
    async setRefreshHash(id: string, hash: string | null) {
