@@ -18,6 +18,9 @@ import Insurance from './pages/Insurance';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { canOpen } from './screens';
 import Finance from './pages/Finance';
+import BudgetCollection from './pages/BudgetCollection';
+import PostPharmacy from './pages/PostPharmacy';
+import PostTreasury from './pages/PostTreasury';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import Login from './pages/Login';
@@ -107,6 +110,9 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/finance" element={<Protected><Finance /></Protected>} />
+          <Route path="/finance/post-treasury" element={<Protected><PostTreasury /></Protected>} />
+          <Route path="/finance/post-pharmacy" element={<Protected><PostPharmacy /></Protected>} />
+          <Route path="/finance/budget-collection" element={<Protected><BudgetCollection /></Protected>} />
           <Route path="/finance/:type" element={<Protected><Finance /></Protected>} />
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<Protected><Dashboard /></Protected>} />

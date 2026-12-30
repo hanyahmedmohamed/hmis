@@ -18,9 +18,9 @@ const groups: [string, Record<string, Item>][] = [
     'close-period': { label: 'إغلاق الفترات المالية' },
     'open-period': { label: 'فتح الفترات المالية المغلقة' },
     budget: { label: 'الميزانية', f: 'pa', party: 'البند' },
-    'budget-collection': { label: 'الميزانية والتحصيل', soon: true },
-    'post-treasury': { label: 'ترحيل قيود الخزينة', soon: true },
-    'post-pharmacy': { label: 'ترحيل قيود الصيدلية', soon: true },
+    'budget-collection': { label: 'الميزانية والتحصيل', link: '/finance/budget-collection' },
+    'post-treasury': { label: 'ترحيل قيود الخزينة', link: '/finance/post-treasury' },
+    'post-pharmacy': { label: 'ترحيل قيود الصيدلية', link: '/finance/post-pharmacy' },
   }],
   ['الأطباء', {
     'doctor-prices': { label: 'أسعار الأطباء في العيادة', f: 'pa', party: 'الطبيب' },

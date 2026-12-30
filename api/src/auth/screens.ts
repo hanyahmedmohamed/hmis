@@ -1,6 +1,9 @@
 // خريطة: أي رابط في الـ API تستخدمه أي شاشة. لو ضفت شاشة أو رابط جديد ضيفه هنا
 export const SCREEN_PERMISSIONS: string[] = [
   'screen.finance',
+  'screen.post-treasury',
+  'screen.post-pharmacy',
+  'screen.budget-collection',
   'screen.fin-accounts',
   'screen.cost-centers',
   'screen.banks',
@@ -200,6 +203,11 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/fin-setup/expense-accounts', ['screen.expense-accounts']],
   ['POST', '/fin-setup/expense-accounts', ['screen.expense-accounts']],
   ['POST', '/fin-setup/expense-accounts/:x/delete', ['screen.expense-accounts']],
+  ['GET', '/finance/post-treasury', ['screen.post-treasury']],
+  ['POST', '/finance/post-treasury', ['screen.post-treasury']],
+  ['GET', '/finance/post-pharmacy', ['screen.post-pharmacy']],
+  ['POST', '/finance/post-pharmacy', ['screen.post-pharmacy']],
+  ['GET', '/finance/budget-collection', ['screen.budget-collection']],
   ['GET', '/finance', ['screen.finance']],
   ['POST', '/finance', ['screen.finance']],
   ['PATCH', '/finance/:x', ['screen.finance']],
