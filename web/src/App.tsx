@@ -40,6 +40,7 @@ import Reports from './pages/Reports';
 import Attendance from './pages/Attendance';
 import Permissions from './pages/Permissions';
 import Users from './pages/Users';
+import MyPage from './pages/MyPage';
 import UserGroups from './pages/UserGroups';
 import Payroll from './pages/Payroll';
 import Employees from './pages/Employees';
@@ -124,6 +125,7 @@ export default function App() {
         
           <Route path="/bloodbank" element={<Protected><BloodBank /></Protected>} />
           <Route path="/attendance" element={<Protected any={attendancePerms}><Attendance /></Protected>} />
+          <Route path="/my" element={<Protected><MyPage /></Protected>} />
           <Route path="/users" element={<Protected adminOnly><Users /></Protected>} />
           <Route path="/user-groups" element={<Protected adminOnly><UserGroups /></Protected>} />
           <Route path="/permissions" element={<Protected adminOnly><Permissions /></Protected>} />

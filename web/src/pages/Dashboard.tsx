@@ -119,6 +119,7 @@ export default function Dashboard() {
         <button onClick={logout}>تسجيل خروج</button>
       </header>
       <main style={{ padding: 24, display: 'grid', gap: 20 }}>
+        <Link to="/my" style={{ background: '#043b6e', color: 'white', padding: 20, borderRadius: 12, textAlign: 'center', textDecoration: 'none' }}>صفحتي (حضورى وأجازاتى وطلباتى)</Link>
         {groups.map(([title, links]) => {
           const shown = links.filter((l) => l[2] !== false && canOpen(l[0], can));
           return (

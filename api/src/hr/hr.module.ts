@@ -1,3 +1,4 @@
+import { decideRecord } from '../attendance/decide-record';
 import { EmployeeFileController } from './employee-file.controller';
 import { BadRequestException, Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -52,10 +53,7 @@ class HrController {
   @Patch(':id')
   @RequirePermissions(Permission.EmployeesManage)
   async decide(@Param('id', ParseUUIDPipe) id: string, @Body() d: DecideDto, @Req() req: any) {
-    await this.db.query(
-      `UPDATE hr_records SET status = $1, "decidedBy" = $2 WHERE id = $3 AND status = 'pending'`,
-      [d.approve ? 'approved' : 'rejected', req.user?.username ?? '', id],
-    );
+    await decideRecord(this.db, id, d.approve, req.user?.username ?? '');
     return { ok: true };
   }
 }

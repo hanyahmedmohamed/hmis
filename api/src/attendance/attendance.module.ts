@@ -1,4 +1,5 @@
-﻿import { LeavesController } from './leaves.controller';
+import { MyController } from './my.controller';
+import { LeavesController } from './leaves.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Employee } from '../employees/employee.entity';
@@ -12,7 +13,7 @@ import { ImportController } from './import.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Attendance, Employee]), EmployeesModule],
-  controllers: [AttendanceController, ReportController, PayrollController, LeavesController, ImportController],
+  controllers: [MyController, AttendanceController, ReportController, PayrollController, LeavesController, ImportController],
   providers: [AttendanceService, ReportController],
 })
 export class AttendanceModule {}

@@ -11,6 +11,7 @@ export const hrTypes: Record<string, { label: string; text: string; fields: stri
   'end-service': { label: 'إنهاء الخدمات و التقاعد', text: 'السبب', fields: 'ed' },
   'evaluations': { label: 'تقييم الموظفين', text: 'التقييم', fields: 'eda' },
   'honor': { label: 'لوحة الشرف', text: 'سبب التكريم', fields: 'ed' },
+  'leave-plans': { label: 'خطط الأجازات', text: 'اسم الخطة (واكتب عدد أيامها فى القيمة)', fields: 'a' },
   'leave-plan': { label: 'تغيير خطة الأجازات', text: 'التغيير المطلوب', fields: 'edt' },
   'advances': { label: 'سلفة من الراتب', text: 'السبب', fields: 'eda' },
   'emp-custody': { label: 'عهدة الموظف', text: 'وصف العهدة', fields: 'eda' },

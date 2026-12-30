@@ -72,7 +72,7 @@ export default function Hr() {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{hrTypes[r.type]?.label}</td><td>{r.employee}</td><td>{r.title}</td>
+              <td>{hrTypes[r.type]?.label ?? ({ 'leave-request': 'طلب أجازة', 'shift-change': 'طلب تغيير وردية' } as Record<string, string>)[r.type]}</td><td>{r.employee}</td><td>{r.title}</td>
               <td>{r.fromDate}</td><td>{r.toDate}</td><td>{r.amount}</td><td>{status[r.status]}</td>
               <td>{r.status === 'pending' && <>
                 <button onClick={() => decide(r.id, true)}>اعتماد</button>{' '}

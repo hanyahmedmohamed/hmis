@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import NationalitySelect from './NationalitySelect';
+import { translit } from './translit';
 
 // key|label|type   (* = مطلوب)
 const SECTIONS: [string, string][] = [
   ['البيانات الشخصية', `code|كود البصمة*
 firstAr|الاسم الأول بالعربية*
-firstEn|الاسم الأول بالإنجليزية*
-middleAr|الاسم الأوسط بالعربية*
-middleEn|الاسم الأوسط بالإنجليزية*
-lastAr|الاسم الأخير بالعربية*
-lastEn|الاسم الأخير بالإنجليزية*
-familyAr|لقب العائلة بالعربية*
-familyEn|لقب العائلة بالإنجليزية*
+middleAr|الاسم الثانى بالعربية*
+lastAr|الاسم الثالث بالعربية*
+familyAr|العائلة بالعربية*
+firstEn|First Name*
+middleEn|Second Name*
+lastEn|Third Name*
+familyEn|Family Name*
 birthDate|تاريخ الميلاد*|date
 gender|النوع*|ذكر,أنثى
 nationalId|الرقم القومى*
 idExpiry|تاريخ انتهاء الرقم القومى|date
-nationality|الجنسية*
+nationality|الجنسية*|nationality
 marital|الحالة الاجتماعية|أعزب,متزوج,مطلق,أرمل
 notes|ملاحظات`],
   ['بيانات الوظيفة', `hireDate|تاريخ التعيين*|date
@@ -32,6 +34,7 @@ startTime|وقت العمل الأساسى|time
 dailyHours|عدد ساعات العمل*|number
 noHolidays|استثناء الوظيفة من العطلات الرسمية|check
 leavePlan|خطة الأجازات*|leavePlans
+leaveAfterMonths|الأجازة مسموحة بعد (شهور من التعيين)|number
 manager|المدير المباشر*|employees`],
   ['التأمينات', `insuranceStatus|الحالة التأمينية*|مؤمن عليه,غير مؤمن عليه
 insuranceOffice|مكتب التأمينات التابع
@@ -88,7 +91,15 @@ export default function EmployeeFile() {
   const field = (line: string) => {
     const [key, label, type = 'text'] = line.split('|');
     const required = label.endsWith('*');
-    const set = (v: any) => setD((old: any) => ({ ...old, [key]: v }));
+    const set = (v: any) => setD((old: any) => {
+      const next = { ...old, [key]: v };
+      // الاسم الإنجليزي بيتكتب من العربي، إلا لو المستخدم عدّله بإيده
+      if (/^(first|middle|last|family)Ar$/.test(key)) {
+        const en = key.replace(/Ar$/, 'En');
+        if (!old[en] || old[en] === translit(old[key] ?? '')) next[en] = translit(v);
+      }
+      return next;
+    });
     const common = { required, value: d[key] ?? '', onChange: (e: any) => set(e.target.value) };
     let options: [string, string][] | null = null;
     if (type.includes(',')) options = type.split(',').map((o) => [o, o]);
@@ -96,14 +107,17 @@ export default function EmployeeFile() {
       options = [['none', 'لا يوجد'], ...lk.employees.filter((x: any) => x.id !== id).map((x: any) => [x.id, `${x.code} - ${x.fullName}`] as [string, string])];
     } else if (lk[type]) options = lk[type].map((o: string) => [o, o]);
     return (
-      <label key={key} style={{ display: 'grid', gap: 4 }}>
+      // أسماء العربي تبدأ سطر جديد، والإنجليزي سطر تحتها
+      <label key={key} style={{ display: 'grid', gap: 4, gridColumnStart: key === 'firstAr' || key === 'firstEn' ? 1 : undefined }}>
         {label}
-        {options ? (
+        {type === 'nationality' ? (
+          <NationalitySelect {...common} />
+        ) : options ? (
           <select {...common}><option value="">اختر</option>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
         ) : type === 'check' ? (
           <input type="checkbox" checked={!!d[key]} onChange={(e) => set(e.target.checked)} />
         ) : (
-          <input type={type} step="any" {...common} />
+          <input type={type} step="any" dir={key.endsWith('En') ? 'ltr' : undefined} {...common} />
         )}
       </label>
     );

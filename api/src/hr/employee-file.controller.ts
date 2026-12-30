@@ -62,7 +62,7 @@ export class EmployeeFileController {
   private async save(id: string | null, d: Record<string, any>) {
     const missing = REQUIRED.filter((k) => !String(d[k] ?? '').trim());
     if (missing.length) throw new BadRequestException('فيه حقول مطلوبة ناقصة: ' + missing.join(', '));
-    if (d.nationality === 'مصرى' && !/^\d{14}$/.test(d.nationalId)) {
+    if (/^مصر[ىي]$/.test(d.nationality) && !/^\d{14}$/.test(d.nationalId)) {
       throw new BadRequestException('الرقم القومى لازم يكون 14 رقم');
     }
     const fullName = [d.firstAr, d.middleAr, d.lastAr, d.familyAr].join(' ');

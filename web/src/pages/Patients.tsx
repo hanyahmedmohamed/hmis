@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes } from 'react';
 import { translit } from './translit';
+import NationalitySelect from './NationalitySelect';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
@@ -180,7 +181,9 @@ export default function Patients() {
             {select('نوع تحقيق الشخصية', 'idType', [['national_id', 'رقم قومي'], ['passport', 'جواز سفر'], ['birth_certificate', 'شهادة ميلاد'], ['other', 'أخرى']])}
             {field('رقم إثبات الشخصية', 'nationalId', { required: true })}
             {select('الحالة الاجتماعية', 'maritalStatus', [['', '-'], ['single', 'أعزب'], ['married', 'متزوج'], ['divorced', 'مطلق'], ['widowed', 'أرمل']])}
-            {field('الجنسية', 'nationality', { required: true, defaultValue: (current('nationality') as string | undefined) ?? 'مصري' })}
+            <label>الجنسية *
+              <NationalitySelect style={input} name="nationality" required defaultValue={(current('nationality') as string | undefined) ?? 'مصرى'} />
+            </label>
             {field('الوظيفة', 'job')}
             {field('رقم الموبايل', 'phone', { type: 'tel', required: true })}
             {field('رقم الهاتف', 'homePhone', { type: 'tel' })}
