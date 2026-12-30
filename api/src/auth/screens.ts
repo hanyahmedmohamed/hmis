@@ -203,6 +203,7 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/finance', ['screen.finance']],
   ['POST', '/finance', ['screen.finance']],
   ['PATCH', '/finance/:x', ['screen.finance']],
+  ['GET', '/finance/accounts', ['screen.finance']],
   ['GET', '/finance/periods', ['screen.finance']],
   ['PATCH', '/finance/periods', ['screen.finance']],
   ['GET', '/accounts', ['screen.accounts']],

@@ -60,6 +60,7 @@ export default function Finance() {
   const [lines, setLines] = useState(blankLines);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [msg, setMsg] = useState('');
+  const [accounts, setAccounts] = useState<{ name: string }[]>([]);
   const period = type === 'close-period' || type === 'open-period';
 
   const load = () => {
@@ -70,6 +71,10 @@ export default function Finance() {
     req.catch((e) => setMsg(errMsg(e)));
   };
   useEffect(() => { setRows([]); setF(blank); setLines(blankLines); setMsg(''); load(); }, [type]);
+
+  useEffect(() => {
+    if (type === 'journal') api.get('/finance/accounts').then((r) => setAccounts(r.data)).catch((e) => setMsg(errMsg(e)));
+  }, [type]);
 
   const run = (p: Promise<unknown>) => p.then(() => { setMsg('تم'); load(); }).catch((e) => setMsg(errMsg(e)));
   const save = () => run(api.post('/finance', {
@@ -126,7 +131,10 @@ export default function Finance() {
           {has('n') && field('rate', type?.startsWith('asset') ? 'نسبة الإهلاك السنوية %' : 'النسبة %', 'number')}
           {type === 'journal' && lines.map((l, i) => (
             <div key={i} style={{ display: 'flex', gap: 8, width: '100%' }}>
-              <input placeholder="الحساب" value={l.account} onChange={(e) => setLine(i, 'account', e.target.value)} />
+              <select value={l.account} onChange={(e) => setLine(i, 'account', e.target.value)}>
+                <option value="">اختار الحساب</option>
+                {accounts.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+              </select>
               <input type="number" placeholder="مدين" value={l.debit} onChange={(e) => setLine(i, 'debit', e.target.value)} />
               <input type="number" placeholder="دائن" value={l.credit} onChange={(e) => setLine(i, 'credit', e.target.value)} />
             </div>

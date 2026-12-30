@@ -4,6 +4,12 @@ import { IsArray, IsBoolean, IsDateString, IsNumber, IsOptional, IsString, Match
 import { DataSource } from 'typeorm';
 import { FinanceSetupController } from './setup.controller';
 
+// الحسابات اللي ينفع يترحل عليها: الفرعية بس (اللي مفيش حساب تحتها)
+export const POSTABLE_ACCOUNTS = `SELECT a."code" || ' - ' || a."name" AS "name" FROM "finance_setup" a
+  WHERE a."kind" = 'accounts'
+    AND NOT EXISTS (SELECT 1 FROM "finance_setup" c WHERE c."kind" = 'accounts' AND c."accountId" = a."id")
+  ORDER BY a."code"`;
+
 class RecordDto {
   @Matches(/^[a-z-]+$/) type: string;
   @IsDateString() date: string;
@@ -32,6 +38,11 @@ class FinanceController {
        ORDER BY "date" DESC, "createdAt" DESC LIMIT 300`, [type ?? null]);
   }
 
+  @Get('accounts')
+  accounts() {
+    return this.db.query(POSTABLE_ACCOUNTS);
+  }
+
   @Get('periods')
   periods() {
     return this.db.query('SELECT "month" FROM "finance_closed_periods" ORDER BY "month" DESC');
@@ -53,6 +64,9 @@ class FinanceController {
       const credit = lines.reduce((s, l) => s + cents(l.credit), 0);
       const bad = lines.some((l) => !l.account?.trim() || cents(l.debit) < 0 || cents(l.credit) < 0 || (cents(l.debit) > 0) === (cents(l.credit) > 0));
       if (lines.length < 2 || bad || !debit || debit !== credit) throw new BadRequestException('القيد لازم يكون سطرين على الأقل، ومجموع المدين يساوي الدائن');
+      const known = new Set((await this.db.query(POSTABLE_ACCOUNTS) as { name: string }[]).map((a) => a.name));
+      const unknown = lines.find((l) => !known.has(l.account));
+      if (unknown) throw new BadRequestException(`الحساب "${unknown.account}" مش حساب فرعي في دليل الحسابات`);
       amount = debit / 100;
     }
     await this.db.query(

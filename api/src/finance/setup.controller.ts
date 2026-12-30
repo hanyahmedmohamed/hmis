@@ -41,6 +41,13 @@ export class FinanceSetupController {
       name = s.name;
     }
     if (!name) throw new BadRequestException('اكتب الاسم');
+    if (kind === 'accounts' && d.accountId) {
+      const [posted] = await this.db.query(
+        `SELECT 1 AS "x" FROM "finance_records" r CROSS JOIN LATERAL jsonb_array_elements(r."lines"::jsonb) l
+         JOIN "finance_setup" a ON l->>'account' = a."code" || ' - ' || a."name"
+         WHERE r."type" = 'journal' AND a."id" = $1 LIMIT 1`, [d.accountId]);
+      if (posted) throw new BadRequestException('الحساب الرئيسي عليه قيود، مينفعش تضيف تحته');
+    }
     const values = [kind, d.code.trim(), name, d.type ?? null, d.rate ?? null, d.accountId ?? null, serviceId];
     // كود الخدمة بيتحدث لو متسجل قبل كده، والباقي الكود ميتكررش
     const conflict = kind === 'eta-codes' ? 'ON CONFLICT ("serviceId") DO UPDATE SET "code" = EXCLUDED."code", "type" = EXCLUDED."type"' : 'ON CONFLICT DO NOTHING';
@@ -55,6 +62,11 @@ export class FinanceSetupController {
     this.check(kind);
     const [used] = await this.db.query('SELECT 1 AS "x" FROM "finance_setup" WHERE "accountId" = $1 LIMIT 1', [id]);
     if (used) throw new BadRequestException('الحساب مربوط ببنود تانية');
+    const [posted] = await this.db.query(
+      `SELECT 1 AS "x" FROM "finance_records" r CROSS JOIN LATERAL jsonb_array_elements(r."lines"::jsonb) l
+       JOIN "finance_setup" a ON l->>'account' = a."code" || ' - ' || a."name"
+       WHERE r."type" = 'journal' AND a."id" = $1 AND a."kind" = 'accounts' LIMIT 1`, [id]);
+    if (posted) throw new BadRequestException('الحساب عليه قيود ومينفعش يتمسح');
     await this.db.query('DELETE FROM "finance_setup" WHERE "id" = $1 AND "kind" = $2', [id, kind]);
     return { ok: true };
   }
