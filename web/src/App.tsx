@@ -20,6 +20,7 @@ import { canOpen } from './screens';
 import Finance from './pages/Finance';
 import BudgetCollection from './pages/BudgetCollection';
 import PostPharmacy from './pages/PostPharmacy';
+import PostDoctorFees from './pages/PostDoctorFees';
 import PostTreasury from './pages/PostTreasury';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
@@ -112,6 +113,7 @@ export default function App() {
           <Route path="/finance" element={<Protected><Finance /></Protected>} />
           <Route path="/finance/post-treasury" element={<Protected><PostTreasury /></Protected>} />
           <Route path="/finance/post-pharmacy" element={<Protected><PostPharmacy /></Protected>} />
+          <Route path="/finance/post-doctor-fees" element={<Protected><PostDoctorFees /></Protected>} />
           <Route path="/finance/budget-collection" element={<Protected><BudgetCollection /></Protected>} />
           <Route path="/finance/:type" element={<Protected><Finance /></Protected>} />
           <Route path="/login" element={<Login />} />

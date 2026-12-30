@@ -26,7 +26,7 @@ const groups: [string, Record<string, Item>][] = [
     'doctor-prices': { label: 'أسعار الأطباء في العيادة', f: 'pa', party: 'الطبيب' },
     'doctor-rates': { label: 'نسب و معدلات الأطباء', f: 'pn', party: 'الطبيب' },
     'doctor-exceptions': { label: 'نسب الأطباء المستثناه', f: 'pn', party: 'الطبيب' },
-    'doctor-fees': { label: 'ترحيل أتعاب الأطباء', soon: true },
+    'doctor-fees': { label: 'ترحيل أتعاب الأطباء', link: '/finance/post-doctor-fees' },
   }],
   ['الفواتير والتسعير', {
     pricing: { label: 'إستراتيجية تسعير الأصناف', link: '/pricing-tiers' },
@@ -61,6 +61,8 @@ export default function Finance() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [msg, setMsg] = useState('');
   const [accounts, setAccounts] = useState<{ name: string }[]>([]);
+  const [lookups, setLookups] = useState<{ doctors: { id: string; name: string }[]; services: { name: string }[] }>({ doctors: [], services: [] });
+  const doctorRate = type === 'doctor-rates' || type === 'doctor-exceptions';
   const period = type === 'close-period' || type === 'open-period';
 
   const load = () => {
@@ -74,6 +76,10 @@ export default function Finance() {
 
   useEffect(() => {
     if (type === 'journal') api.get('/finance/accounts').then((r) => setAccounts(r.data)).catch((e) => setMsg(errMsg(e)));
+  }, [type]);
+
+  useEffect(() => {
+    if (doctorRate) api.get('/finance/post-doctor-fees/lookups').then((r) => setLookups(r.data)).catch((e) => setMsg(errMsg(e)));
   }, [type]);
 
   const run = (p: Promise<unknown>) => p.then(() => { setMsg('تم'); load(); }).catch((e) => setMsg(errMsg(e)));
@@ -123,8 +129,18 @@ export default function Finance() {
       {item?.f && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {field('date', 'التاريخ', 'date')}
-          {has('p') && field('party', item.party ?? 'الجهة')}
-          {field('title', 'البيان')}
+          {has('p') && (doctorRate ? (
+            <select value={f.party} onChange={(e) => setF({ ...f, party: e.target.value })}>
+              <option value="">اختار الطبيب</option>
+              {lookups.doctors.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+            </select>
+          ) : field('party', item.party ?? 'الجهة'))}
+          {type === 'doctor-exceptions' ? (
+            <select value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })}>
+              <option value="">اختار الخدمة</option>
+              {lookups.services.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          ) : field('title', 'البيان')}
           {has('r') && field('ref', 'رقم المستند')}
           {has('d') && <label>الاستحقاق {field('dueDate', '', 'date')}</label>}
           {has('a') && field('amount', 'المبلغ', 'number')}

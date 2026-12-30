@@ -6,6 +6,7 @@ import { FinanceSetupController } from './setup.controller';
 import { TreasuryPostingController } from './posting.controller';
 import { PharmacyPostingController } from './pharmacy-posting.controller';
 import { BudgetCollectionController } from './budget-collection.controller';
+import { DoctorFeesController } from './doctor-fees.controller';
 
 // الحسابات اللي ينفع يترحل عليها: الفرعية بس (اللي مفيش حساب تحتها)
 export const POSTABLE_ACCOUNTS = `SELECT a."code" || ' - ' || a."name" AS "name" FROM "finance_setup" a
@@ -97,5 +98,5 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, FinanceSetupController, TreasuryPostingController, PharmacyPostingController, BudgetCollectionController] })
+@Module({ controllers: [FinanceController, FinanceSetupController, TreasuryPostingController, PharmacyPostingController, BudgetCollectionController, DoctorFeesController] })
 export class FinanceModule {}
