@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, JoinTable, ManyToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { Role } from './role.enum';
 import { UserGroup } from './user-group.entity';
 
@@ -47,9 +47,9 @@ export class User {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
-  @ManyToOne(() => UserGroup, { nullable: true })
-  @JoinColumn({ name: 'groupId' })
-  group?: UserGroup | null;
+  @ManyToMany(() => UserGroup)
+  @JoinTable({ name: 'user_group_members', joinColumn: { name: 'userId' }, inverseJoinColumn: { name: 'groupId' } })
+  groups?: UserGroup[];
 
   @CreateDateColumn()
   createdAt: Date;

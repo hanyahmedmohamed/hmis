@@ -33,7 +33,7 @@ export class VisitRxDto {
   @IsInt() @Min(1) quantity: number;
   @IsOptional() @IsString() instructions?: string;
 }
-type U = { user: { email: string; role: string } };
+type U = { user: { email: string; role: string; roles: string[] } };
 
 @Controller('visits')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -54,7 +54,8 @@ export class VisitsController {
        ORDER BY (v."status" = 'done'), (v."type" = 'emergency') DESC, v."triage" NULLS LAST, v."createdAt" DESC LIMIT 100`,
       [patientId ?? null, clinicId ?? null],
     );
-    if (req.user.role !== Role.Receptionist) return rows;
+    // الإخفاء للي شغله استقبال بس
+    if (req.user.roles.some((r: string) => r !== Role.Receptionist)) return rows;
     return rows.map((r: object) => ({ ...r, diagnosis: null, treatment: null }));
   }
 

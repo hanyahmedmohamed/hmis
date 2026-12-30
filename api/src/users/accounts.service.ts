@@ -1,9 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { AccountDto, GroupDto } from './dto/account.dto';
 import { UserGroup } from './user-group.entity';
 import { User } from './user.entity';
+import { primaryRole } from './primary-role';
+import { Role } from './role.enum';
 
 // لو المستخدم من غير بريد بنعمل له معرّف داخلي، ومش بيظهر في الشاشة
 const NO_EMAIL = '@no-email.local';
@@ -17,14 +19,13 @@ export class AccountsService {
   list() {
     return this.db.query(
       `SELECT u."id", u."username", u."nameEn", COALESCE(u."nameAr", u."fullName") AS "nameAr",
-              u."isActive", u."groupId", g."nameAr" AS "groupName",
+              u."isActive", u."permissions",
+              ARRAY(SELECT m."groupId"::text FROM "user_group_members" m WHERE m."userId" = u."id") AS "groupIds",
               CASE WHEN u."contactEmail" IS NULL AND u."email" NOT LIKE '%' || $1 AND u."username" IS NULL
                    THEN u."email" ELSE u."contactEmail" END AS "email",
               u."email" AS "loginEmail", u."phone", u."notes",
-              e."code" AS "employeeCode", e."isActive" AS "employeeActive",
-              cardinality(u."permissions") AS "extraPermissions"
+              e."code" AS "employeeCode", e."isActive" AS "employeeActive"
        FROM "users" u
-       LEFT JOIN "user_groups" g ON g."id" = u."groupId"
        LEFT JOIN "employees" e ON e."userId" = u."id"
        ORDER BY u."createdAt"`,
       [NO_EMAIL],
@@ -46,12 +47,13 @@ export class AccountsService {
 
     try {
       return await this.db.transaction(async (m) => {
-        const group = await m.findOne(UserGroup, { where: { id: dto.groupId } });
-        if (!group) throw new BadRequestException('مجموعة المستخدم غير موجودة');
+        const groups = await m.findBy(UserGroup, { id: In(dto.groupIds) });
+        if (groups.length !== dto.groupIds.length) throw new BadRequestException('مجموعة المستخدم غير موجودة');
+        const role = primaryRole(groups);
 
-        const existing = id ? await m.findOne(User, { where: { id }, relations: { group: true } }) : null;
+        const existing = id ? await m.findOne(User, { where: { id } }) : null;
         if (id && !existing) throw new NotFoundException('المستخدم غير موجود');
-        if (id === currentUserId && (!dto.isActive || group.role !== 'admin')) {
+        if (id === currentUserId && (!dto.isActive || role !== Role.Admin)) {
           throw new BadRequestException('مينفعش توقف حسابك أو تشيل عنه صلاحية مدير النظام');
         }
 
@@ -72,11 +74,11 @@ export class AccountsService {
           phone: dto.phone?.trim() || null,
           notes: dto.notes?.trim() || null,
           isActive: dto.isActive,
-          role: group.role,
-          group,
+          role,
+          groups,
+          permissions: dto.permissions,
         };
         if (dto.password) values.passwordHash = await bcrypt.hash(dto.password, 10);
-        if (dto.clearExtraPermissions) values.permissions = [];
         // تغيير الباسورد أو الإيقاف بيقفل الجلسة
         if (id && (dto.password || !dto.isActive)) values.refreshTokenHash = null;
 
@@ -114,14 +116,22 @@ export class AccountsService {
       return await this.db.transaction(async (m) => {
         if (id) {
           if (!(await m.findOne(UserGroup, { where: { id } }))) throw new NotFoundException('المجموعة غير موجودة');
-          const me = await m.findOne(User, { where: { id: currentUserId }, relations: { group: true } });
-          if (me?.group?.id === id && dto.role !== 'admin') {
+          const me = await m.findOne(User, { where: { id: currentUserId }, relations: { groups: true } });
+          const after = me?.groups?.map((g) => (g.id === id ? dto.role : g.role)) ?? [];
+          if (after.length && !after.includes(Role.Admin)) {
             throw new BadRequestException('دي مجموعتك، ومينفعش تشيل عنها صلاحية مدير النظام');
           }
         }
         const saved = await m.save(UserGroup, m.create(UserGroup, { ...dto, ...(id ? { id } : {}) }));
         // نوع الحساب بيتنقل لكل أعضاء المجموعة
-        await m.query(`UPDATE "users" SET "role" = $1 WHERE "groupId" = $2`, [dto.role, saved.id]);
+        const members = await m.find(User, {
+          where: { groups: { id: saved.id } },
+          select: { id: true },
+        });
+        for (const { id: userId } of members) {
+          const u = await m.findOneOrFail(User, { where: { id: userId }, relations: { groups: true } });
+          await m.update(User, userId, { role: primaryRole(u.groups!) });
+        }
         return saved;
       });
     } catch (e) {

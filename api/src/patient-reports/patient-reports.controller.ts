@@ -18,7 +18,7 @@ export class ReportQuery {
   @IsOptional() @IsUUID() patientId?: string;
 }
 
-type U = { user: { role: Role } };
+type U = { user: { role: Role; roles: Role[] } };
 
 @Controller('patient-reports')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -30,7 +30,7 @@ export class PatientReportsController {
   @Get()
   async options(@Req() req: U) {
     const reports = Object.entries(REPORTS)
-      .filter(([, r]) => r.roles.includes(req.user.role))
+      .filter(([, r]) => r.roles.some((x) => req.user.roles.includes(x)))
       .map(([key, r]) => ({ key, title: r.title, filters: r.filters }));
     const companies = await this.db.query('SELECT "id", "name" FROM "companies" ORDER BY "name"');
     return { reports, companies };
@@ -40,7 +40,7 @@ export class PatientReportsController {
   async run(@Param('key') key: string, @Query() q: ReportQuery, @Req() req: U) {
     const report = Object.hasOwn(REPORTS, key) ? REPORTS[key] : undefined;
     if (!report) throw new NotFoundException('التقرير غير موجود');
-    if (!report.roles.includes(req.user.role)) throw new ForbiddenException('التقرير ده مش متاح لدورك');
+    if (!report.roles.some((x) => req.user.roles.includes(x))) throw new ForbiddenException('التقرير ده مش متاح لدورك');
     if (report.filters.includes('patient') && !q.patientId) throw new BadRequestException('اختار المريض الأول');
 
     const where = new Where(q);

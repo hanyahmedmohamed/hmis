@@ -40,10 +40,10 @@ function errorText(err: unknown) {
 }
 
 export default function Pharmacy() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const role = user?.role;
-  const canStock = role === 'admin' || role === 'pharmacist';
-  const canPrescribe = role === 'admin' || role === 'doctor';
+  const canStock = role === 'admin' || hasRole('pharmacist');
+  const canPrescribe = role === 'admin' || hasRole('doctor');
 
   const [stock, setStock] = useState<Stock[]>([]);
   const [alerts, setAlerts] = useState<Alerts | null>(null);

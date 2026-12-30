@@ -27,8 +27,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       username: user.username ?? user.email,
       role: user.role,
-      // صلاحيات المجموعة + أي صلاحيات إضافية للمستخدم نفسه
-      permissions: [...new Set([...(user.group?.permissions ?? []), ...(user.permissions ?? [])])],
+      roles: user.groups?.length ? [...new Set(user.groups.map((g) => g.role))] : [user.role],
+      // صلاحيات كل المجموعات + أي صلاحيات إضافية للمستخدم نفسه
+      permissions: [...new Set([...(user.groups ?? []).flatMap((g) => g.permissions), ...(user.permissions ?? [])])],
     };
   }
 }

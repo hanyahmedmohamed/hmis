@@ -2,25 +2,27 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { labels } from './permissionLabels';
 import { box, button, cell, errMsg, header, input, page } from './accountsUi';
 
 interface Account {
   id: string; username: string | null; nameEn: string | null; nameAr: string; isActive: boolean;
-  groupId: string | null; groupName: string | null; email: string | null; loginEmail: string;
+  groupIds: string[]; permissions: string[]; email: string | null; loginEmail: string;
   phone: string | null; notes: string | null; employeeCode: string | null;
-  employeeActive: boolean | null; extraPermissions: number;
+  employeeActive: boolean | null;
 }
 interface Emp { code: string; fullName: string; nameEn: string; userId: string | null; isActive: boolean }
-interface Group { id: string; nameAr: string }
+interface Group { id: string; nameAr: string; role: string; permissions: string[] }
 
 const empty = {
-  username: '', nameEn: '', nameAr: '', employeeCode: '', isActive: true, groupId: '',
-  email: '', phone: '', notes: '', password: '', clearExtraPermissions: false,
+  username: '', nameEn: '', nameAr: '', employeeCode: '', isActive: true, groupIds: [] as string[],
+  email: '', phone: '', notes: '', password: '', permissions: [] as string[],
 };
 
 export default function Users() {
   const [list, setList] = useState<Account[]>([]);
   const [employees, setEmployees] = useState<Emp[]>([]);
+  const [all, setAll] = useState<string[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState<Account | null>(null);
@@ -30,14 +32,19 @@ export default function Users() {
   const [saving, setSaving] = useState(false);
 
   async function load() {
-    const [u, e, g] = await Promise.all([
+    const [u, e, g, p] = await Promise.all([
       api.get('/user-accounts'), api.get('/user-accounts/employees'), api.get('/user-accounts/groups'),
+      api.get('/users/permissions'),
     ]);
-    setList(u.data); setEmployees(e.data); setGroups(g.data);
+    setList(u.data); setEmployees(e.data); setGroups(g.data); setAll(p.data);
   }
   useEffect(() => { load().catch((err) => setError(errMsg(err))); }, []);
 
-  const set = (k: keyof typeof empty, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k: keyof typeof empty, v: string | boolean | string[]) => setForm((f) => ({ ...f, [k]: v }));
+  const flip = (items: string[], x: string) => (items.includes(x) ? items.filter((i) => i !== x) : [...items, x]);
+  const chosen = groups.filter((g) => form.groupIds.includes(g.id));
+  const fromGroups = new Set(chosen.flatMap((g) => g.permissions));
+  const isAdmin = chosen.some((g) => g.role === 'admin');
   const emp = employees.find((e) => e.code === form.employeeCode.trim());
 
   // اختيار رقم الموظف بيملا الأسماء الفاضية من ملفه
@@ -52,7 +59,7 @@ export default function Users() {
     setEditing(a); setError(''); setMsg('');
     setForm({
       ...empty, username: a.username ?? '', nameEn: a.nameEn ?? '', nameAr: a.nameAr, employeeCode: a.employeeCode ?? '',
-      isActive: a.isActive, groupId: a.groupId ?? '', email: a.email ?? '', phone: a.phone ?? '', notes: a.notes ?? '',
+      isActive: a.isActive, groupIds: a.groupIds, permissions: a.permissions, email: a.email ?? '', phone: a.phone ?? '', notes: a.notes ?? '',
     });
     window.scrollTo({ top: 0 });
   }
@@ -113,12 +120,6 @@ export default function Users() {
             <label>الاسم باللغة العربية *
               <input style={input} required minLength={2} value={form.nameAr} onChange={(e) => set('nameAr', e.target.value)} />
             </label>
-            <label>مجموعة المستخدم *
-              <select style={input} required value={form.groupId} onChange={(e) => set('groupId', e.target.value)}>
-                <option value="">اختر المجموعة</option>
-                {groups.map((g) => <option key={g.id} value={g.id}>{g.nameAr}</option>)}
-              </select>
-            </label>
             <label>البريد الإلكتروني
               <input style={input} dir="ltr" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} />
             </label>
@@ -129,15 +130,29 @@ export default function Users() {
               <textarea style={input} rows={3} maxLength={1000} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
             </label>
           </div>
-          <p style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            <label><input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} /> نشط</label>
-            {!!editing?.extraPermissions && (
-              <label>
-                <input type="checkbox" checked={form.clearExtraPermissions} onChange={(e) => set('clearExtraPermissions', e.target.checked)} />
-                {' '}امسح الصلاحيات الفردية ({editing.extraPermissions}) واعتمد على المجموعة بس
-              </label>
-            )}
-          </p>
+          <fieldset style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 16 }}>
+            <legend>مجموعات المستخدم * (ممكن أكتر من واحدة)</legend>
+            {groups.map((g) => (
+              <label key={g.id}><input type="checkbox" checked={form.groupIds.includes(g.id)} onChange={() => set('groupIds', flip(form.groupIds, g.id))} /> {g.nameAr}</label>
+            ))}
+          </fieldset>
+          {isAdmin ? <p>مدير النظام عنده كل الصلاحيات.</p> : (
+            <details style={{ marginTop: 12 }}>
+              <summary>صلاحيات فردية ({form.permissions.filter((p) => !fromGroups.has(p)).length} زيادة على المجموعات)</summary>
+              <p>
+                <button type="button" onClick={() => set('permissions', [])}>امسح كل الصلاحيات الفردية</button>
+              </p>
+              <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
+                {all.map((p) => (
+                  <label key={p}>
+                    <input type="checkbox" disabled={fromGroups.has(p)} checked={fromGroups.has(p) || form.permissions.includes(p)} onChange={() => set('permissions', flip(form.permissions, p))} />
+                    {' '}{labels[p] ?? p}{fromGroups.has(p) && <small> (من المجموعة)</small>}
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
+          <p><label><input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} /> نشط</label></p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="submit" style={button} disabled={saving}>{saving ? 'جاري الحفظ...' : 'حفظ'}</button>
             {editing && <button type="button" onClick={reset}>إلغاء</button>}
@@ -158,7 +173,7 @@ export default function Users() {
                   <td style={cell} dir="ltr">{a.username ?? a.loginEmail}</td>
                   <td style={cell}>{a.nameAr}</td>
                   <td style={cell}>{a.employeeCode ?? '—'}</td>
-                  <td style={cell}>{a.groupName ?? '—'}</td>
+                  <td style={cell}>{groups.filter((g) => a.groupIds.includes(g.id)).map((g) => g.nameAr).join('، ') || '—'}</td>
                   <td style={cell}>{!a.isActive ? 'موقوف' : a.employeeActive === false ? 'الموظف موقوف' : 'نشط'}</td>
                   <td style={cell}><button onClick={() => edit(a)}>تعديل</button></td>
                 </tr>

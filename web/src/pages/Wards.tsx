@@ -43,7 +43,7 @@ export default function Wards() {
   const [beds, setBeds] = useState<Bed[]>([]);
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [companyId, setCompanyId] = useState('');
   const [lists, setLists] = useState<{ id: string; name: string }[]>([]);
@@ -280,7 +280,7 @@ export default function Wards() {
                         {user?.role === 'admin' && <button onClick={() => { if (confirm('تأكيد حذف العملية؟')) changeOperation(() => api.delete(`/admissions/${a.id}/operations/${i}`)); }}>×</button>}
                       </div>
                     ))}
-                    {(user?.role === 'admin' || user?.role === 'receptionist') && (
+                    {(user?.role === 'admin' || hasRole('receptionist')) && (
                       <select value="" onChange={(e) => {
                         const op = operations.find((o) => o.serviceId === e.target.value);
                         if (op && confirm(`تسجيل عملية ${op.name} للمريض ${a.patient.fullName}؟`)) changeOperation(() => api.post(`/admissions/${a.id}/operations/${op.serviceId}`));
@@ -305,7 +305,7 @@ export default function Wards() {
                   </td>
                   <td>
                     <button onClick={() => showStatement(a)}>الحساب</button>{' '}
-                    {(user?.role === 'admin' || user?.role === 'receptionist') && (
+                    {(user?.role === 'admin' || hasRole('receptionist')) && (
                       <>
                         <button onClick={() => handleMoney(a.id, 'deposits')}>تحت الحساب</button>{' '}
                         <button onClick={() => handleMoney(a.id, 'refunds')}>رد</button>{' '}

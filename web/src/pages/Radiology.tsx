@@ -30,10 +30,10 @@ function errorText(err: unknown) {
 }
 
 export default function Radiology() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const role = user?.role;
-  const canOrder = role === 'admin' || role === 'doctor';
-  const canRad = role === 'admin' || role === 'radiologist';
+  const canOrder = role === 'admin' || hasRole('doctor');
+  const canRad = role === 'admin' || hasRole('radiologist');
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);

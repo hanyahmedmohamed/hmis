@@ -6,9 +6,9 @@ import { canOpen } from '../screens';
 type LinkItem = [to: string, label: string, show?: boolean];
 
 export default function Dashboard() {
-  const { user, logout, can } = useAuth();
+  const { user, logout, can, hasRole } = useAuth();
   const admin = user?.role === 'admin';
-  const desk = admin || user?.role === 'receptionist';
+  const desk = admin || hasRole('receptionist');
   const any = (...p: string[]) => p.some(can);
 
   const groups: [string, LinkItem[]][] = [

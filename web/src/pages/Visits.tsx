@@ -113,7 +113,7 @@ function OrderForm({ visitId, items, setMsg }: { visitId: string; items: ItemOpt
 }
 
 export default function Visits() {
-  const { user } = useAuth();
+  const { user, hasRole, roles } = useAuth();
   const role = user?.role ?? '';
   const [visits, setVisits] = useState<Visit[]>([]);
   const [patients, setPatients] = useState<{ id: string; mrn: string; fullName: string }[]>([]);
@@ -159,8 +159,8 @@ export default function Visits() {
   const emergencies = visits.filter((v) => v.type === 'emergency' && v.status !== 'done').length;
   const done = visits.filter((v) => v.status === 'done').length;
   const filteredPatient = patients.find((p) => p.id === filter);
-  const canVitals = role !== 'receptionist';
-  const canDoctor = role === 'doctor' || role === 'admin';
+  const canVitals = roles.some((r) => r !== 'receptionist');
+  const canDoctor = hasRole('doctor') || role === 'admin';
 
   return (
     <div dir="rtl" style={{ minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>

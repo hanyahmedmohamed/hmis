@@ -28,8 +28,8 @@ interface Appointment {
 const statusNames = { booked: 'محجوز', completed: 'تم', cancelled: 'ملغي' };
 
 export default function Appointments() {
-  const { user } = useAuth();
-  const canBook = user?.role === 'admin' || user?.role === 'receptionist';
+  const { user, hasRole } = useAuth();
+  const canBook = user?.role === 'admin' || hasRole('receptionist');
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [error, setError] = useState('');

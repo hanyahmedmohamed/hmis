@@ -55,7 +55,7 @@ export class UsersService implements OnModuleInit {
   }
 
   findById(id: string) {
-    return this.repo.findOne({ where: { id }, relations: { group: true } });
+    return this.repo.findOne({ where: { id }, relations: { groups: true } });
   }
 
   // الموظف الموقوف في شؤون الموظفين حسابه مايدخلش (ماعدا مدير النظام عشان مايتقفلش برة)

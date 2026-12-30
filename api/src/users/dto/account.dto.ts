@@ -1,4 +1,4 @@
-import { ArrayUnique, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { SCREEN_PERMISSIONS } from '../../auth/screens';
 import { Permission } from '../permission.enum';
 import { Role } from '../role.enum';
@@ -13,8 +13,17 @@ export class AccountDto {
   @IsString() @MinLength(2, { message: 'الاسم بالعربية مطلوب' }) @MaxLength(150)
   nameAr: string;
 
-  @IsUUID(undefined, { message: 'مجموعة المستخدم مطلوبة' })
-  groupId: string;
+  @IsArray()
+  @ArrayMinSize(1, { message: 'اختار مجموعة واحدة على الأقل' })
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  groupIds: string[];
+
+  // صلاحيات فردية زيادة على صلاحيات المجموعات
+  @IsArray()
+  @ArrayUnique()
+  @IsIn([...Object.values(Permission), ...SCREEN_PERMISSIONS], { each: true })
+  permissions: string[];
 
   @IsBoolean()
   isActive: boolean;
@@ -36,9 +45,6 @@ export class AccountDto {
 
   @IsOptional() @IsString() @MaxLength(1000)
   notes?: string;
-
-  @IsOptional() @IsBoolean()
-  clearExtraPermissions?: boolean;
 }
 
 export class GroupDto {

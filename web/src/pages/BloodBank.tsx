@@ -28,11 +28,11 @@ function errorText(err: unknown) {
 }
 
 export default function BloodBank() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const role = user?.role;
-  const canStock = role === 'admin' || role === 'blood_bank';
-  const canRequest = role === 'admin' || role === 'doctor';
-  const canTransfuse = role === 'admin' || role === 'blood_bank' || role === 'nurse';
+  const canStock = role === 'admin' || hasRole('blood_bank');
+  const canRequest = role === 'admin' || hasRole('doctor');
+  const canTransfuse = role === 'admin' || hasRole('blood_bank') || hasRole('nurse');
 
   const [inv, setInv] = useState<Inv[]>([]);
   const [reqs, setReqs] = useState<Req[]>([]);

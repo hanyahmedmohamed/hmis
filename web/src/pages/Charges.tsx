@@ -21,8 +21,8 @@ const errMsg = (err: unknown) => {
 };
 
 export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) {
-  const { user } = useAuth();
-  const canPay = user?.role === 'admin' || user?.role === 'receptionist';
+  const { user, hasRole } = useAuth();
+  const canPay = user?.role === 'admin' || hasRole('receptionist');
   const [encs, setEncs] = useState<Enc[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [refId, setRefId] = useState('');

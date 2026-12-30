@@ -7,14 +7,14 @@ interface Row { id: string; fullName: string; mrn: string; dischargeOrder: { by:
 const errMsg = (e: unknown) => String((e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'حصل خطأ');
 
 export default function Discharge() {
-  const { user, can } = useAuth();
+  const { user, can, hasRole } = useAuth();
   const [data, setData] = useState<{ rows: Row[]; departments: Record<string, string> }>({ rows: [], departments: {} });
   const [msg, setMsg] = useState('');
   const load = () => { api.get('/discharge').then((r) => setData(r.data)).catch((e) => setMsg(errMsg(e))); };
   useEffect(load, []);
 
   const admin = user?.role === 'admin';
-  const doctor = admin || user?.role === 'doctor';
+  const doctor = admin || hasRole('doctor');
 
   async function run(url: string, body: object = {}) {
     try { await api.post(url, body); setMsg('تم'); load(); } catch (e) { setMsg(errMsg(e)); }

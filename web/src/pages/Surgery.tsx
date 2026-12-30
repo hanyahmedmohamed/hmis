@@ -41,11 +41,11 @@ function errorText(err: unknown) {
 }
 
 export default function SurgeryPage() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const role = user?.role;
   const isAdmin = role === 'admin';
-  const canBook = isAdmin || role === 'doctor';
-  const canCheck = canBook || role === 'nurse';
+  const canBook = isAdmin || hasRole('doctor');
+  const canCheck = canBook || hasRole('nurse');
 
   const [list, setList] = useState<Surgery[]>([]);
   const [theatres, setTheatres] = useState<Theatre[]>([]);

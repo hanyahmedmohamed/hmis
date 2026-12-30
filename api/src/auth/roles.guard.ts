@@ -15,7 +15,7 @@ export class RolesGuard implements CanActivate {
     // لو مفيش @Roles على الرابط، أي مستخدم داخل يقدر يستخدمه
     if (!required || required.length === 0) return true;
 
-    const { user } = context.switchToHttp().getRequest<{ user?: { role: Role } }>();
-    return !!user && required.includes(user.role);
+    const { user } = context.switchToHttp().getRequest<{ user?: { roles: Role[] } }>();
+    return !!user && required.some((r) => user.roles.includes(r));
   }
 }

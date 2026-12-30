@@ -36,8 +36,8 @@ function age(dob: string) {
 }
 
 export default function Patients() {
-  const { user } = useAuth();
-  const canCreate = user?.role === 'admin' || user?.role === 'receptionist';
+  const { user, hasRole } = useAuth();
+  const canCreate = user?.role === 'admin' || hasRole('receptionist');
 
   const [patients, setPatients] = useState<Patient[]>([]);
   const [search, setSearch] = useState('');

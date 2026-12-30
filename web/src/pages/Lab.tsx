@@ -42,11 +42,11 @@ function errorText(err: unknown) {
 }
 
 export default function Lab() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const role = user?.role;
-  const canCatalog = role === 'admin' || role === 'lab_tech';
-  const canOrder = role === 'admin' || role === 'doctor';
-  const canEnter = role === 'admin' || role === 'lab_tech';
+  const canCatalog = role === 'admin' || hasRole('lab_tech');
+  const canOrder = role === 'admin' || hasRole('doctor');
+  const canEnter = role === 'admin' || hasRole('lab_tech');
 
   const [tests, setTests] = useState<Test[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);

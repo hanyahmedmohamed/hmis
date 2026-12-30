@@ -6,7 +6,7 @@ import { errMsg } from './BookingForm';
 interface Row { id: string; source: 'appointment' | 'visit'; patient: string; mrn: string; doctor: string | null; clinic: string | null; time: string | null; visitType: string | null }
 
 export default function Arrivals({ version, onCheckIn }: { version: number; onCheckIn: () => void }) {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState('');
   const load = () => api.get('/booking/arrivals').then((r) => setRows(r.data)).catch((e) => setMsg(errMsg(e)));
@@ -23,7 +23,7 @@ export default function Arrivals({ version, onCheckIn }: { version: number; onCh
   }
 
   // وصول حجز الكول سنتر للأدمن والاستقبال بس (نفس صلاحية الـ API)
-  const canAppointment = user?.role === 'admin' || user?.role === 'receptionist';
+  const canAppointment = user?.role === 'admin' || hasRole('receptionist');
 
   return (
     <section style={{ background: 'white', padding: 18, borderRadius: 12 }}>
