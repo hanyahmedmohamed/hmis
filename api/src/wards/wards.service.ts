@@ -114,7 +114,7 @@ export class WardsService implements OnModuleInit {
 
     const [head] = await db.query(
       `SELECT p."fullName", p."mrn", p."gender", date_part('year', age(p."dob"))::int AS "age", p."id" AS "patientId",
-              co."name" AS "companyName", COALESCE(co."isCash", true) AS "isCash", pl."name" AS "listName", u."fullName" AS "accountant"
+              co."name" AS "companyName", COALESCE(co."isCash", true) AS "isCash", pl."name" AS "listName", u."fullName" AS "accountant", a."encounterNo", a."billClosedAt"
        FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" LEFT JOIN "companies" co ON co."id" = a."companyId"
        LEFT JOIN "price_lists" pl ON pl."id" = COALESCE(co."listId", a."listId", (SELECT "id" FROM "price_lists" WHERE "isDefault"))
        LEFT JOIN "users" u ON u."email" = $2

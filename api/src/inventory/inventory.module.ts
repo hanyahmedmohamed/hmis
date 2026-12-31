@@ -90,6 +90,7 @@ export class InventoryController {
   @RequirePermissions(Permission.InventoryManage)
   async move(@Body() d: MoveDto, @Req() req: { user: { email: string } }) {
     const isIn = d.type === 'in';
+    if (isIn) if (true as boolean) throw new BadRequestException('إضافة الرصيد من شاشة إذن الإضافة الخارجي بس');
     if (isIn && !d.supplierId) throw new BadRequestException('اختار المورد');
     if (!isIn && !d.department) throw new BadRequestException('اكتب القسم');
     await this.db.transaction(async (m) => {
@@ -97,6 +98,7 @@ export class InventoryController {
       if (!main) throw new BadRequestException('مفيش مخزن رئيسي');
       if (isIn) {
         await this.stock.move(m, { storeId: main.id, itemId: d.itemId, qty: d.qty, type: 'receipt', unitCost: d.unitCost ?? 0, note: 'توريد', byUser: req.user.email });
+        await this.stock.assertPriced(m, d.itemId);
         await m.query(
           `INSERT INTO "inv_moves" ("itemId", "type", "qty", "unitCost", "supplierId", "byUser") VALUES ($1, 'in', $2, $3, $4, $5)`,
           [d.itemId, d.qty, d.unitCost ?? 0, d.supplierId, req.user.email],

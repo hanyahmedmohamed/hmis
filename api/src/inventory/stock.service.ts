@@ -73,7 +73,7 @@ export class StockService {
       [l.itemId, l.qty, l.unitCost ?? 0, isReceipt],
     );
     // صنف من غير سعر بيع بياخد سعره من شرايح التسعير حسب تكلفة الإضافة
-    if (isReceipt && l.unitCost! > 0) {
+    if ((isReceipt || l.type === 'consign_in') && l.unitCost! > 0) {
       await m.query(
         `UPDATE "inv_items" i SET "salePrice" = round(CASE WHEN t."kind" = 'markup' THEN $2::numeric * (1 + t."pct" / 100) ELSE $2::numeric * t."pct" / 100 END, 2)
          FROM (SELECT "pct", "kind" FROM "pricing_tiers" WHERE "fromCost" <= $2::numeric AND ("toCost" IS NULL OR $2::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1) t
@@ -88,6 +88,15 @@ export class StockService {
   }
 
   // رسالة توضح الرصيد فين: المتاح في المخزن ده، والمنتهي، والموجود في مخازن تانية
+  // مفيش صنف يدخل المخزن من غير سعر بيع (الخطأ بيلغي الإضافة كلها)
+  async assertPriced(m: EntityManager, itemId: string) {
+    const [i] = await m.query('SELECT "name", "salePrice", ("drugId" IS NOT NULL OR COALESCE("itemType", \'\') = \'drug\') AS "isDrug" FROM "inv_items" WHERE "id" = $1', [itemId]);
+    if (!i || Number(i.salePrice) > 0) return;
+    throw new BadRequestException(i.isDrug
+      ? `الدوا "${i.name}" ملوش سعر بيع، اكتب سعر البيع الأول`
+      : `المستلزم "${i.name}" متسعّرش، اتأكد من التكلفة وشرائح التسعير`);
+  }
+
   private async shortage(m: EntityManager, storeId: string, itemId: string, want: number, available: number) {
     const rows: { id: string; store: string; valid: number; expired: number }[] = await m.query(
       `SELECT s."id", s."name" AS "store",

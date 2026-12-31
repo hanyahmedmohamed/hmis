@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { toCents } from '../common/rules';
 
@@ -53,6 +54,9 @@ export async function patientItems(m: EntityManager, ref: Ref, billed = false) {
     supplies: [...supplies, ...custody].map(toLine),
     rx: rx.map(toLine),
     async markBilled(invoiceId: string) {
+      // صنف من غير سعر بيع مينفعش ينزل في الفاتورة بصفر (الخطأ هنا بيلغي الفاتورة كلها)
+      const free = [...supplies, ...custody, ...rx].filter((r) => !Number(r.price)).map((r) => r.description);
+      if (free.length) throw new BadRequestException(`أصناف من غير سعر بيع، سعّرها الأول: ${[...new Set(free)].join('، ')}`);
       await m.query('UPDATE "patient_charges" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [charges.map((r) => r.id), invoiceId]);
       await m.query('UPDATE "patient_order_lines" SET "invoicedQty" = "dispensedQty" - "returnedQty" WHERE "id" = ANY($1::uuid[])', [supplies.map((r) => r.id)]);
       await m.query('UPDATE "custody_settlements" SET "invoiceId" = $2 WHERE "id" = ANY($1::uuid[])', [custody.map((r) => r.id), invoiceId]);

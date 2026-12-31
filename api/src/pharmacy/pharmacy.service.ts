@@ -58,6 +58,7 @@ export class PharmacyService {
   }
 
   async addBatch(dto: AddBatchDto, by: string) {
+    if (true as boolean) throw new BadRequestException('إضافة الرصيد من شاشة إذن الإضافة الخارجي بس');
     const drug = await this.drugs.findOne({ where: { id: dto.drugId } });
     if (!drug) throw new NotFoundException('الدواء غير موجود');
     if (dto.expiryDate.slice(0, 10) <= today()) {
@@ -77,6 +78,7 @@ export class PharmacyService {
         note: 'استلام من شاشة الصيدلية',
         byUser: by,
       });
+      await this.stock.assertPriced(m, item.id);
       return { ok: true };
     });
   }

@@ -175,6 +175,7 @@ export class PurchaseOrdersController {
       for (const l of lines) await m.query('UPDATE "purchase_order_lines" SET "receivedQty" = "receivedQty" - $2 WHERE "id" = $1', [l.orderLineId, l.qty]);
       await m.query(`UPDATE "goods_receipts" SET "status" = 'rejected', "decidedBy" = $2 WHERE "id" = $1`, [id, req.user.email]);
       await this.refresh(m, g.orderId);
+      await m.query(`UPDATE "purchase_orders" SET "status" = 'closed' WHERE "id" = $1 AND "requestId" IS NULL`, [g.orderId]);
     });
     return { ok: true };
   }

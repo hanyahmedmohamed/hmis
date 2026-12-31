@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Req, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Req, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
@@ -8,7 +8,8 @@ import { StockService } from './stock.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export class VoucherLineDto {
-  @IsUUID() orderLineId: string;
+  @IsOptional() @IsUUID() orderLineId?: string;
+  @IsOptional() @IsUUID() itemId?: string;
   @IsIn(['small', 'big']) unit: 'small' | 'big';
   @IsInt() @Min(1, { message: 'الكمية مطلوبة' }) qty: number;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
@@ -22,7 +23,8 @@ export class VoucherLineDto {
   @IsOptional() @IsString() notes?: string;
 }
 export class VoucherDto {
-  @IsUUID() orderId: string;
+  @IsOptional() @IsUUID() orderId?: string;
+  @IsOptional() @IsUUID() supplierId?: string;
   @IsUUID('all', { message: 'اختار المخزن' }) storeId: string;
   @Matches(DATE, { message: 'التاريخ مطلوب' }) txDate: string;
   @IsString() @MinLength(1, { message: 'رقم الفاتورة مطلوب' }) invoiceNo: string;
@@ -37,6 +39,17 @@ export class VoucherDto {
   @IsString() @MinLength(1, { message: 'الوصف مطلوب' }) description: string;
   @IsOptional() @IsString() notes?: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => VoucherLineDto) lines: VoucherLineDto[];
+}
+export class OpeningLineDto {
+  @IsUUID() itemId: string;
+  @IsInt() @Min(1, { message: 'الكمية مطلوبة' }) qty: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) salePrice?: number;
+  @IsOptional() @Matches(DATE) expiryDate?: string;
+}
+export class OpeningDto {
+  @IsUUID('all', { message: 'اختار المخزن' }) storeId: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => OpeningLineDto) lines: OpeningLineDto[];
 }
 type U = { user: { email: string; role: string } };
 type File = { originalname: string; mimetype: string; buffer: Buffer };
@@ -56,6 +69,11 @@ export class GoodsVoucherController {
   @Get('options')
   async options(@Req() req: U) {
     const ids = await this.storeIds(req.user);
+    const [suppliers, items] = await Promise.all([
+      this.db.query('SELECT "id", "name" FROM "inv_suppliers" WHERE "isActive" ORDER BY "name"'),
+      this.db.query(`SELECT "id", "name" AS "item", "unit", "bigUnit", "conversionFactor" AS "factor", "hasExpiry",
+        ("drugId" IS NOT NULL OR COALESCE("itemType", '') = 'drug') AS "isDrug" FROM "inv_items" WHERE "isActive" ORDER BY "name"`),
+    ]);
     const [orders, vouchers, me, tiers, stores] = await Promise.all([
       this.db.query(
         `SELECT o."id", o."createdAt", o."storeId", s."name" AS "store", o."supplierId", sp."name" AS "supplier",
@@ -76,13 +94,57 @@ export class GoodsVoucherController {
       this.db.query('SELECT "fromCost", "toCost", "pct", "kind" FROM "pricing_tiers" ORDER BY "fromCost"'),
       this.db.query('SELECT "id", "name" FROM "stores" WHERE "isActive" AND "id" = ANY($1::uuid[]) ORDER BY "isMain" DESC, "name"', [ids]),
     ]);
-    return { orders, vouchers, tiers, stores, receiver: me[0]?.fullName ?? '' };
+    return { suppliers, items, orders, vouchers, tiers, stores, receiver: me[0]?.fullName ?? '' };
+  }
+
+  // رصيد افتتاحي: بيدخل المخزن على طول، من غير مورد ولا اعتماد حسابات، عشان كده للأدمن بس
+  @Post('opening')
+  async opening(@Body() d: OpeningDto, @Req() req: U) {
+    if (req.user.role !== 'admin') throw new ForbiddenException('الرصيد الافتتاحي للأدمن بس');
+    const today = new Date().toISOString().slice(0, 10);
+    await this.db.transaction(async (m) => {
+      await this.stock.assertAccess(req.user, d.storeId, 'receive', m);
+      for (const l of d.lines) {
+        const [i] = await m.query(`SELECT "name", "drugId", ("drugId" IS NOT NULL OR COALESCE("itemType", '') = 'drug') AS "isDrug" FROM "inv_items" WHERE "id" = $1 AND "isActive"`, [l.itemId]);
+        if (!i) throw new BadRequestException('اختار الصنف');
+        if (l.expiryDate && l.expiryDate <= today) throw new BadRequestException(`"${i.name}": تاريخ الصلاحية لازم يكون في المستقبل`);
+        let price = l.salePrice;
+        if (i.isDrug) {
+          if (!price) throw new BadRequestException(`"${i.name}": سعر البيع مطلوب للدواء`);
+        } else {
+          const [t] = await m.query(`SELECT round(CASE WHEN "kind" = 'markup' THEN $1::numeric * (1 + "pct" / 100) ELSE $1::numeric * "pct" / 100 END, 2) AS "price"
+            FROM "pricing_tiers" WHERE "fromCost" <= $1::numeric AND ("toCost" IS NULL OR $1::numeric < "toCost") ORDER BY "fromCost" DESC LIMIT 1`, [l.unitCost]);
+          if (!t || !Number(t.price)) throw new BadRequestException(`"${i.name}": مفيش شريحة تسعير للتكلفة ${l.unitCost}`);
+          price = Number(t.price);
+        }
+        await this.stock.move(m, { storeId: d.storeId, itemId: l.itemId, qty: l.qty, type: 'receipt', unitCost: l.unitCost, expiryDate: l.expiryDate ?? null, refType: 'opening', note: 'رصيد افتتاحي', byUser: req.user.email });
+        await m.query('UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1', [l.itemId, price]);
+        if (i.drugId) await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = $1', [i.drugId, price]);
+      }
+    });
+    return { ok: true, count: d.lines.length };
   }
 
   @Post()
   async create(@Body() d: VoucherDto, @Req() req: U) {
     return this.db.transaction(async (m) => {
-      const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1 FOR UPDATE', [d.orderId]);
+      // إضافة مباشرة: بنعمل أمر توريد داخلي من غير طلب شراء، عشان الاعتماد وحساب المورد يفضلوا زي ما هم
+      let orderId = d.orderId;
+      if (!orderId) {
+        if (!d.supplierId) throw new BadRequestException('اختار المورد');
+        await this.stock.assertAccess(req.user, d.storeId, 'receive', m);
+        const [made] = await m.query('INSERT INTO "purchase_orders" ("supplierId", "storeId", "createdBy") VALUES ($1, $2, $3) RETURNING "id"', [d.supplierId, d.storeId, req.user.email]);
+        orderId = made.id as string;
+        for (const l of d.lines) {
+          const [item] = await m.query('SELECT "conversionFactor" FROM "inv_items" WHERE "id" = $1 AND "isActive"', [l.itemId ?? null]);
+          if (!item) throw new BadRequestException('اختار الصنف');
+          const factor = l.unit === 'big' ? Number(item.conversionFactor) : 1;
+          const unitCost = (l.costType === 'total' ? l.unitCost / l.qty : l.unitCost) / factor;
+          const [line] = await m.query('INSERT INTO "purchase_order_lines" ("orderId", "itemId", "qty", "unitPrice") VALUES ($1, $2, $3, $4) RETURNING "id"', [orderId, l.itemId, l.qty * factor, unitCost.toFixed(2)]);
+          l.orderLineId = line.id;
+        }
+      }
+      const [o] = await m.query('SELECT * FROM "purchase_orders" WHERE "id" = $1 FOR UPDATE', [orderId]);
       if (!o || !['sent', 'partial'].includes(o.status)) throw new BadRequestException('أمر الشراء مش مفتوح');
       await this.stock.assertAccess(req.user, d.storeId, 'receive', m);
       const today = new Date().toISOString().slice(0, 10);

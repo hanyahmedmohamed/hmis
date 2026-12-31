@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../AuthContext';
+import OpeningBalance from './OpeningBalance';
 
 interface PoLine { id: string; item: string; unit: string; bigUnit: string | null; factor: number; hasExpiry: boolean; left: number; price: string; isDrug: boolean }
 interface Tier { fromCost: string; toCost: string | null; pct: string; kind: 'markup' | 'percent' }
@@ -22,6 +24,8 @@ const blank = (): Row => ({ key: Date.now() + Math.random(), orderLineId: '', un
 const STATUS: Record<string, string> = { pending: 'مستني اعتماد الحسابات', approved: 'معتمد', rejected: 'مرفوض' };
 
 export default function GoodsVoucher() {
+  const { user } = useAuth();
+  const [opening, setOpening] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
@@ -29,6 +33,9 @@ export default function GoodsVoucher() {
   const [storeId, setStoreId] = useState('');
   const [stores, setStores] = useState<{ id: string; name: string }[]>([]);
   const [orderId, setOrderId] = useState('');
+  const [direct, setDirect] = useState(false);
+  const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [items, setItems] = useState<PoLine[]>([]);
   const [rows, setRows] = useState<Row[]>([blank()]);
   const [head, setHead] = useState<Record<string, string>>({ txDate: today(), invoiceNo: '', invoiceDate: '', invoiceValue: '', tax: '0', vat: '0', withholdingTax: '0', additionalAmount: '0', delegate: '', receiver: '', description: '', notes: '' });
   const [file, setFile] = useState<File | null>(null);
@@ -38,13 +45,16 @@ export default function GoodsVoucher() {
 
   const load = () => api.get('/goods-vouchers/options').then((r) => {
     setOrders(r.data.orders); setVouchers(r.data.vouchers); setTiers(r.data.tiers); setStores(r.data.stores);
+    setSuppliers(r.data.suppliers); setItems(r.data.items);
     setHead((h) => ({ ...h, receiver: h.receiver || r.data.receiver }));
   }).catch((e) => setMsg(errMsg(e)));
   useEffect(() => { load(); }, []);
 
   const unique = (id: 'supplierId', name: 'supplier', list: Order[]) => [...new Map(list.map((o) => [o[id], o[name]]))];
   const matching = orders.filter((o) => o.supplierId === supplierId);
-  const lines = orders.find((o) => o.id === orderId)?.lines ?? [];
+  const lines = direct ? items : orders.find((o) => o.id === orderId)?.lines ?? [];
+  const supplierList: [string, string][] = direct ? suppliers.map((s) => [s.id, s.name]) : unique('supplierId', 'supplier', orders);
+  const ready = direct || !!orderId;
   const change = (key: number, patch: Partial<Row>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const totalCost = rows.reduce((s, r) => s + lineCost(r), 0);
   const totalTax = rows.reduce((s, r) => s + lineTax(r), 0);
@@ -63,10 +73,10 @@ export default function GoodsVoucher() {
     setBusy(true); setMsg('');
     try {
       const r = await api.post('/goods-vouchers', {
-        ...head, orderId, storeId,
+        ...head, storeId, ...(direct ? { supplierId } : { orderId }),
         ...Object.fromEntries(['invoiceValue', 'tax', 'vat', 'withholdingTax', 'additionalAmount'].map((k) => [k, num(head[k])])),
         lines: rows.map((x) => ({
-          orderLineId: x.orderLineId, unit: x.unit, qty: num(x.qty), unitCost: num(x.unitCost), costType: x.costType, tax: num(x.tax), taxType: x.taxType,
+          ...(direct ? { itemId: x.orderLineId } : { orderLineId: x.orderLineId }), unit: x.unit, qty: num(x.qty), unitCost: num(x.unitCost), costType: x.costType, tax: num(x.tax), taxType: x.taxType,
           expiryDate: x.expiryDate || undefined, batchNumber: x.batchNumber || undefined, unitPrice: x.unitPrice ? num(x.unitPrice) : undefined,
           barcodeCount: num(x.barcodeCount), notes: x.notes || undefined,
         })),
@@ -107,16 +117,22 @@ export default function GoodsVoucher() {
       </header>
       <p style={{ color: '#2563eb' }}>{msg}</p>
 
-      <form onSubmit={save}>
+      {user?.role === 'admin' && (
+        <p>
+          <button type="button" disabled={!opening} onClick={() => setOpening(false)}>إذن إضافة</button>{' '}
+          <button type="button" disabled={opening} onClick={() => setOpening(true)}>رصيد افتتاحي</button>
+        </p>
+      )}
+      {opening ? <OpeningBalance /> : <form onSubmit={save}>
         <h3>الحركة المخزنية (Transaction No. تلقائي)</h3>
         <div style={grid}>
           {field('المورد *', <select required value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setOrderId(''); setRows([blank()]); }}>
-            <option value="">اختار</option>{unique('supplierId', 'supplier', orders).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>)}
+            <option value="">اختار</option>{supplierList.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>)}
           {input('txDate', 'التاريخ', { type: 'date', required: true })}
           {field('المخزن *', <select required value={storeId} onChange={(e) => setStoreId(e.target.value)}>
             <option value="">اختار</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>)}
-          {field('Based on *', <select defaultValue="po"><option value="po">أمر شراء</option><option disabled>استلام أمانات (لسه)</option></select>)}
-          {field('Based on No. *', <select required value={orderId} onChange={(e) => { setOrderId(e.target.value); setRows([blank()]); }}>
+          {field('Based on *', <select value={direct ? 'direct' : 'po'} onChange={(e) => { setDirect(e.target.value === 'direct'); setSupplierId(''); setOrderId(''); setRows([blank()]); }}><option value="po">أمر شراء</option><option value="direct">إضافة مباشرة (من غير أمر شراء)</option><option disabled>استلام أمانات (لسه)</option></select>)}
+          {!direct && field('Based on No. *', <select required value={orderId} onChange={(e) => { setOrderId(e.target.value); setRows([blank()]); }}>
             <option value="">اختار</option>{matching.map((o) => <option key={o.id} value={o.id}>{o.id.slice(0, 8)} — {new Date(o.createdAt).toLocaleDateString('en-GB')}</option>)}</select>)}
           {input('invoiceNo', 'رقم الفاتورة', { required: true })}
           {input('invoiceDate', 'تاريخ الفاتورة', { type: 'date', required: true })}
@@ -147,10 +163,10 @@ export default function GoodsVoucher() {
               {field('الصنف *', <select required value={r.orderLineId} onChange={(e) => {
                 const picked = lines.find((x) => x.id === e.target.value);
                 change(r.key, { orderLineId: e.target.value, unit: 'small', unitCost: picked?.price ?? '', costType: 'unit' });
-              }}><option value="">اختار</option>{lines.map((x) => <option key={x.id} value={x.id}>{x.item} (متبقي {x.left} {x.unit})</option>)}</select>)}
+              }}><option value="">اختار</option>{lines.map((x) => <option key={x.id} value={x.id}>{x.item}{direct ? '' : ` (متبقي ${x.left} ${x.unit})`}</option>)}</select>)}
               {field('الوحدة *', <select value={r.unit} onChange={(e) => {
                 const unit = e.target.value as Row['unit'];
-                change(r.key, { unit, unitCost: l ? String(Number(l.price) * (unit === 'big' ? l.factor : 1)) : r.unitCost, costType: 'unit' });
+                change(r.key, { unit, unitCost: l?.price ? String(Number(l.price) * (unit === 'big' ? l.factor : 1)) : r.unitCost, costType: 'unit' });
               }}><option value="small">{l?.unit ?? 'الصغرى'}</option>{l?.bigUnit && <option value="big">{l.bigUnit} (= {l.factor})</option>}</select>)}
               {text('expiryDate', `تاريخ إنتهاء الصلاحية${l?.hasExpiry ? ' *' : ''}`, { type: 'date', required: l?.hasExpiry })}
               {text('qty', 'الكمية *', { type: 'number', min: 1, step: 1, required: true })}
@@ -168,10 +184,10 @@ export default function GoodsVoucher() {
             </div>
           );
         })}
-        <button type="button" disabled={!orderId} onClick={() => setRows([...rows, blank()])}>إضافة صنف</button>
+        <button type="button" disabled={!ready} onClick={() => setRows([...rows, blank()])}>إضافة صنف</button>
         <p>إجمالي التكلفة: <b>{money(totalCost)}</b> — Total Tax: <b>{money(totalTax)}</b></p>
-        <button disabled={busy || !orderId}>حفظ الإذن</button>
-      </form>
+        <button disabled={busy || !ready}>حفظ الإذن</button>
+      </form>}
 
       <h3>آخر الأذونات</h3>
       <table style={{ width: '100%', textAlign: 'right' }}>

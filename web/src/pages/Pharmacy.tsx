@@ -54,10 +54,6 @@ export default function Pharmacy() {
   const [msg, setMsg] = useState('');
 
   const [drugName, setDrugName] = useState('');
-  const [batchDrug, setBatchDrug] = useState('');
-  const [batchQty, setBatchQty] = useState(1);
-  const [batchExp, setBatchExp] = useState('');
-
   const [rxPatient, setRxPatient] = useState('');
   const [rxDoctor, setRxDoctor] = useState('');
   const [rxDrug, setRxDrug] = useState('');
@@ -107,13 +103,6 @@ export default function Pharmacy() {
     }, 'تم إضافة الدواء');
   }
 
-  function addBatch(e: FormEvent) {
-    e.preventDefault();
-    run(async () => {
-      await api.post('/drug-batches', { drugId: batchDrug, quantity: batchQty, expiryDate: batchExp });
-    }, 'تم إضافة الدفعة');
-  }
-
   function addRx(e: FormEvent) {
     e.preventDefault();
     run(async () => {
@@ -137,17 +126,7 @@ export default function Pharmacy() {
                 <input style={input} placeholder="اسم الدواء" value={drugName} onChange={(e) => setDrugName(e.target.value)} required minLength={2} />
                 <button style={btn}>إضافة</button>
               </form>
-              <form onSubmit={addBatch} style={{ background: 'white', padding: 20, borderRadius: 12 }}>
-                <h3 style={{ marginTop: 0 }}>استلام دفعة</h3>
-                <select style={input} value={batchDrug} onChange={(e) => setBatchDrug(e.target.value)} required>
-                  <option value="">اختر دواء</option>
-                  {stock.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                <input style={{ ...input, marginTop: 6 }} type="number" min={1} value={batchQty} onChange={(e) => setBatchQty(Number(e.target.value))} required />
-                <label>تاريخ الصلاحية</label>
-                <input style={input} type="date" value={batchExp} onChange={(e) => setBatchExp(e.target.value)} required />
-                <button style={btn}>استلام</button>
-              </form>
+              <Link to="/goods-voucher">استلام أدوية (إذن إضافة خارجي)</Link>
             </>
           )}
           {canPrescribe && (

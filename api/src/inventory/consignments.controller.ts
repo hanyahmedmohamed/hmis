@@ -66,6 +66,7 @@ export class ConsignmentsController {
         [id, d.supplierId, d.storeId, d.itemId, batch, d.expiryDate ?? null, d.qty, d.unitCost, d.docNo.trim(), req.user.email],
       );
       await this.stock.move(m, { storeId: d.storeId, itemId: d.itemId, qty: d.qty, type: 'consign_in', batchNumber: batch, expiryDate: d.expiryDate ?? null, unitCost: d.unitCost, refType: 'consignment', refId: id, byUser: req.user.email });
+      await this.stock.assertPriced(m, d.itemId);
     });
     return { ok: true };
   }

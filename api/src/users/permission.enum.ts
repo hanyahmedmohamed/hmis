@@ -10,6 +10,7 @@
   PurchaseApprove = 'purchase.approve',
   AccountsManage = 'accounts.manage',
   PricesManage = 'prices.manage',
+  BillReopen = 'billing.reopen',
 }
 
 

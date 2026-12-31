@@ -3,6 +3,9 @@ import { AuthGuard } from '@nestjs/passport';
 import { IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
 import { Roles } from '../auth/roles.decorator';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/permissions.decorator';
+import { Permission } from '../users/permission.enum';
 import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
 import { PricesController } from './prices.controller';
@@ -66,7 +69,7 @@ export class ChargesController {
   encounters(@Query('kind') kind?: string) {
     if (kind === 'inpatient') {
       return this.db.query(
-        `SELECT a."id", p."fullName", p."mrn", a."admittedAt" AS "at", a."companyId", co."name" AS "companyName",
+        `SELECT a."encounterNo", a."billClosedAt", a."id", p."fullName", p."mrn", a."admittedAt" AS "at", a."companyId", co."name" AS "companyName",
                 pl."name" AS "listName", COALESCE(co."isCash", true) AS "isCash"
          FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId" LEFT JOIN "companies" co ON co."id" = a."companyId"
          LEFT JOIN "price_lists" pl ON pl."id" = COALESCE(co."listId", a."listId", (SELECT "id" FROM "price_lists" WHERE "isDefault"))
@@ -74,11 +77,11 @@ export class ChargesController {
       );
     }
     return this.db.query(
-      `SELECT v."id", p."fullName", p."mrn", v."createdAt" AS "at", v."complaint", v."companyId", co."name" AS "companyName",
+      `SELECT v."encounterNo", v."billClosedAt", v."id", p."fullName", p."mrn", v."createdAt" AS "at", v."complaint", v."companyId", co."name" AS "companyName",
               pl."name" AS "listName", COALESCE(co."isCash", false) AS "isCash"
        FROM "visits" v JOIN "patients" p ON p."id" = v."patientId" LEFT JOIN "companies" co ON co."id" = v."companyId"
        LEFT JOIN "price_lists" pl ON pl."id" = co."listId"
-       WHERE v."createdAt" > now() - interval '7 days' ORDER BY v."createdAt" DESC LIMIT 200`,
+       WHERE v."createdAt" > now() - interval '7 days' OR v."billClosedAt" > now() - interval '90 days' ORDER BY v."createdAt" DESC LIMIT 200`,
     );
   }
 
@@ -193,7 +196,7 @@ export class ChargesController {
     const [head] = await this.db.query(
       `SELECT p."fullName", p."mrn", p."gender", date_part('year', age(p."dob"))::int AS "age", v."type", v."createdAt" AS "admittedAt",
               co."name" AS "companyName", COALESCE(co."isCash", true) AS "isCash", pl."name" AS "listName",
-              d."fullName" AS "doctorName", u."fullName" AS "accountant"
+              d."fullName" AS "doctorName", u."fullName" AS "accountant", v."encounterNo", v."billClosedAt"
        FROM "visits" v JOIN "patients" p ON p."id" = v."patientId"
        LEFT JOIN "companies" co ON co."id" = v."companyId" LEFT JOIN "price_lists" pl ON pl."id" = co."listId"
        LEFT JOIN "users" d ON d."email" = v."doctorEmail" LEFT JOIN "users" u ON u."email" = $2
@@ -264,6 +267,103 @@ export class ChargesController {
        WHERE c."visitId" = $1 OR c."admissionId" = $1 ORDER BY c."createdAt"`,
       [refId],
     );
+  }
+
+  // الأدوية والمستلزمات المنصرفة (من الأوردرات والعهد والروشتات) عشان تبان في حساب المريض
+  @Get('supplies')
+  @Roles(...STAFF)
+  supplies(@Query('refId', new ParseUUIDPipe()) refId: string) {
+    return this.db.query(
+      `SELECT x."id", x."category", x."name", x."qty", COALESCE(x."price", 0) AS "unitPrice", x."invoiced" FROM (
+         SELECT l."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END AS "category", i."name",
+                l."dispensedQty" - l."returnedQty" AS "qty", COALESCE(l."unitPrice", i."salePrice") AS "price",
+                (l."invoicedQty" >= l."dispensedQty" - l."returnedQty") AS "invoiced", o."createdAt" AS "at"
+         FROM "patient_order_lines" l JOIN "patient_orders" o ON o."id" = l."orderId" JOIN "inv_items" i ON i."id" = l."itemId"
+         WHERE (o."visitId" = $1 OR o."admissionId" = $1) AND l."dispensedQty" - l."returnedQty" > 0
+         UNION ALL
+         SELECT s."id", CASE WHEN i."drugId" IS NULL THEN 'مستلزمات' ELSE 'أدوية' END, i."name", s."qty",
+                COALESCE(s."unitPrice", i."salePrice"), s."invoiceId" IS NOT NULL, s."createdAt"
+         FROM "custody_settlements" s JOIN "custody_lines" l ON l."id" = s."lineId" JOIN "inv_items" i ON i."id" = l."itemId"
+         WHERE (s."visitId" = $1 OR s."admissionId" = $1) AND s."type" = 'consume' AND s."status" = 'done'
+         UNION ALL
+         SELECT it."id", 'أدوية', d."name", it."quantity", COALESCE(it."unitPrice", d."salePrice"), p."invoiceId" IS NOT NULL, p."createdAt"
+         FROM "prescriptions" p JOIN "prescription_items" it ON it."prescriptionId" = p."id" JOIN "drugs" d ON d."id" = it."drugId"
+         WHERE p."visitId" = $1 AND p."status" = 'dispensed'
+       ) x ORDER BY x."at", x."name"`,
+      [refId],
+    );
+  }
+
+  @Post('bill/:id/close')
+  @Roles(Role.Admin, Role.Receptionist)
+  closeBill(@Param('id', ParseUUIDPipe) id: string, @Req() req: U) {
+    return this.db.transaction(async (m) => {
+      const t = await this.billTable(m, id);
+      const rows = await m.query(`WITH u AS (UPDATE "${t}" SET "billClosedAt" = now(), "billClosedBy" = $2 WHERE "id" = $1 AND "billClosedAt" IS NULL RETURNING "id") SELECT "id" FROM u`, [id, req.user.email]);
+      if (!rows.length) throw new BadRequestException('الفاتورة مقفولة بالفعل');
+      await m.query(`INSERT INTO "bill_events" ("refId", "action", "byUser") VALUES ($1, 'close', $2)`, [id, req.user.email]);
+      return { ok: true };
+    });
+  }
+
+  @Post('bill/:id/open')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permission.BillReopen)
+  openBill(@Param('id', ParseUUIDPipe) id: string, @Body() d: { reason?: string }, @Req() req: U) {
+    const reason = String(d?.reason ?? '').trim().slice(0, 300);
+    if (!reason) throw new BadRequestException('اكتب سبب الفتح');
+    return this.db.transaction(async (m) => {
+      const t = await this.billTable(m, id);
+      const [e] = await m.query(`SELECT * FROM "${t}" WHERE "id" = $1 FOR UPDATE`, [id]);
+      if (!e.billClosedAt) throw new BadRequestException('الفاتورة مفتوحة أصلاً');
+      if (t === 'admissions' && e.dischargedAt) throw new BadRequestException('المريض خرج وفاتورة الخروج صدرت، مينفعش تتفتح');
+      await m.query(`UPDATE "${t}" SET "billClosedAt" = NULL, "billClosedBy" = NULL WHERE "id" = $1`, [id]);
+      // فاتورة الخارجي اللي صدرت ولسه متحصلش منها حاجة بتتلغي، وبنودها ترجع للتعديل
+      if (t === 'visits') {
+        const invoices: { id: string; number: string; paid: string }[] = await m.query(
+          `SELECT "id", "number", "paid" FROM "invoices" WHERE "status" <> 'void' AND "id" IN (
+             SELECT "invoiceId" FROM "patient_charges" WHERE "visitId" = $1
+             UNION SELECT "invoiceId" FROM "custody_settlements" WHERE "visitId" = $1
+             UNION SELECT "invoiceId" FROM "prescriptions" WHERE "visitId" = $1) FOR UPDATE`, [id]);
+        const paid = invoices.find((i) => Number(i.paid) > 0);
+        if (paid) throw new BadRequestException(`الفاتورة ${paid.number} اتحصل منها فلوس، محتاجة مرتجع الأول`);
+        if (invoices.length) {
+          const ids = invoices.map((i) => i.id);
+          await m.query(`UPDATE "invoices" SET "status" = 'void' WHERE "id" = ANY($1::uuid[])`, [ids]);
+          for (const table of ['patient_charges', 'custody_settlements', 'prescriptions']) {
+            await m.query(`UPDATE "${table}" SET "invoiceId" = NULL WHERE "invoiceId" = ANY($1::uuid[])`, [ids]);
+          }
+          await m.query('UPDATE "patient_order_lines" SET "invoicedQty" = 0 WHERE "orderId" IN (SELECT "id" FROM "patient_orders" WHERE "visitId" = $1)', [id]);
+        }
+      }
+      await m.query(`INSERT INTO "bill_events" ("refId", "action", "reason", "byUser") VALUES ($1, 'open', $2, $3)`, [id, reason, req.user.email]);
+      return { ok: true };
+    });
+  }
+
+  // تعديل كمية خدمة في فاتورة مفتوحة
+  @Patch(':id/qty')
+  @Roles(...STAFF)
+  setQty(@Param('id', ParseUUIDPipe) id: string, @Body() d: { qty?: number }) {
+    const qty = Number(d?.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 1000) throw new BadRequestException('الكمية مش صح');
+    return this.db.transaction(async (m) => {
+      const [c] = await m.query('SELECT * FROM "patient_charges" WHERE "id" = $1 FOR UPDATE', [id]);
+      if (!c) throw new NotFoundException('البند مش موجود');
+      if (c.parentId || c.status !== 'unpaid' || c.invoiceId) throw new BadRequestException('البند ده مينفعش يتعدل');
+      if (c.labOrderId || c.radOrderId) throw new BadRequestException('التحاليل والأشعة بتتضاف أو تتلغي، مش بتتعدل كميتها');
+      await m.query('UPDATE "patient_charges" SET "qty" = $2 WHERE "id" = $1', [id, qty]);
+      await syncExtras(m, c.visitId ?? c.admissionId);
+      return { ok: true };
+    });
+  }
+
+  private async billTable(m: EntityManager, id: string): Promise<'visits' | 'admissions'> {
+    const [v] = await m.query('SELECT 1 AS "x" FROM "visits" WHERE "id" = $1', [id]);
+    if (v) return 'visits';
+    const [a] = await m.query('SELECT 1 AS "x" FROM "admissions" WHERE "id" = $1', [id]);
+    if (a) return 'admissions';
+    throw new NotFoundException('الزيارة مش موجودة');
   }
 
   @Post()

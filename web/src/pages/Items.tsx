@@ -8,7 +8,6 @@ type Item = Record<string, string | number | boolean | null> & { id: string; cod
 const NUMS = ['minQty', 'conversionFactor', 'barcodeCopies'];
 const YES_NO: [string, string][] = [['true', 'نعم'], ['false', 'لا']];
 interface Cat { id: string; name: string }
-interface Store { id: string; name: string }
 
 const errMsg = (err: unknown) => {
   const m = (err as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -16,14 +15,13 @@ const errMsg = (err: unknown) => {
 };
 const clean = (f: FormData) => {
   const o: Record<string, string | number> = {};
-  f.forEach((v, k) => { if (v !== '') o[k] = ['minQty', 'qty', 'unitCost'].includes(k) ? Number(v) : String(v); });
+  f.forEach((v, k) => { if (v !== '') o[k] = ['minQty', 'qty', 'unitCost', 'salePrice'].includes(k) ? Number(v) : String(v); });
   return o;
 };
 
 export default function Items() {
   const [items, setItems] = useState<Item[]>([]);
   const [cats, setCats] = useState<Cat[]>([]);
-  const [stores, setStores] = useState<Store[]>([]);
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState<Item | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -33,7 +31,6 @@ export default function Items() {
     api.get('/items/form-options').then((r) => setOpts(r.data)).catch((e) => setMsg(errMsg(e)));
     api.get('/items', { params: { all: 1 } }).then((r) => setItems(r.data)).catch((e) => setMsg(errMsg(e)));
     api.get('/items/categories').then((r) => setCats(r.data)).catch(() => undefined);
-    api.get('/stores').then((r) => setStores(r.data)).catch(() => undefined);
   };
   useEffect(() => { load(); }, []);
 
@@ -83,7 +80,6 @@ export default function Items() {
     ), required);
   const pairs = (list: string[]): [string, string][] => list.map((v) => [v, v]);
   const area = (name: string, label: string) => field(label, <textarea name={name} rows={2} defaultValue={val(name)} />);
-  const active = items.filter((i) => i.isActive);
 
   return (
     <div className="page" dir="rtl">
@@ -134,15 +130,7 @@ export default function Items() {
         </div>
       </form>
 
-      <h3>إضافة رصيد لمخزن</h3>
-      <form onSubmit={(e) => send(e, '/items/add-stock')}>
-        <select name="storeId" required><option value="">المخزن</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <select name="itemId" required><option value="">الصنف</option>{active.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
-        <input name="qty" type="number" min={1} placeholder="الكمية" required />
-        <input name="unitCost" type="number" min={0} step="0.01" placeholder="التكلفة" required />
-        <input name="expiryDate" type="date" />
-        <button>إضافة الرصيد</button>
-      </form>
+      <p><Link to="/goods-voucher">إضافة رصيد للمخزن (إذن إضافة خارجي)</Link></p>
 
       <h3>كل الأصناف</h3>
       <table style={{ width: '100%', textAlign: 'right' }}>

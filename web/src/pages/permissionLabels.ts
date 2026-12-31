@@ -1,4 +1,5 @@
 export const labels: Record<string, string> = {
+  'billing.reopen': 'فتح الفاتورة المقفولة',
   'screen.item-financial-categories': 'شاشة: الفئات المالية للأصناف',
   'screen.item-categories': 'شاشة: فئات الأصناف',
   'screen.item-pricing-categories': 'شاشة: فئات التسعير للأصناف',

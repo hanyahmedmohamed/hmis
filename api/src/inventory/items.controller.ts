@@ -68,6 +68,7 @@ export class AddStockDto {
   @IsUUID() itemId: string;
   @IsInt() @Min(1) qty: number;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) unitCost: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) salePrice?: number;
   @IsOptional() @IsString() batchNumber?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expiryDate?: string;
 }
@@ -194,12 +195,19 @@ export class ItemsController {
   // إضافة رصيد لمخزن (رصيد افتتاحي أو استلام يدوي) — بصلاحية "receive" على المخزن
   @Post('add-stock')
   async addStock(@Body() d: AddStockDto, @Req() req: U) {
+    if (true as boolean) throw new BadRequestException('إضافة الرصيد من شاشة إذن الإضافة الخارجي بس');
     await this.stock.assertAccess(req.user, d.storeId, 'receive');
     await this.db.transaction(async (m) => {
       await this.stock.move(m, {
         storeId: d.storeId, itemId: d.itemId, qty: d.qty, type: 'receipt', unitCost: d.unitCost,
         batchNumber: d.batchNumber, expiryDate: d.expiryDate ?? null, note: 'إضافة يدوية', byUser: req.user.email,
       });
+      // سعر البيع اليدوي للأدوية بس، المستلزم من الشرائح
+      if (d.salePrice) {
+        await m.query(`UPDATE "inv_items" SET "salePrice" = $2 WHERE "id" = $1 AND ("drugId" IS NOT NULL OR "itemType" = 'drug')`, [d.itemId, d.salePrice]);
+        await m.query('UPDATE "drugs" SET "salePrice" = $2 WHERE "id" = (SELECT "drugId" FROM "inv_items" WHERE "id" = $1)', [d.itemId, d.salePrice]);
+      }
+      await this.stock.assertPriced(m, d.itemId);
     });
     return { ok: true };
   }

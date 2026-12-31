@@ -3,7 +3,7 @@ export interface Statement {
   inpatient?: boolean; dischargedAt?: string | null;
   fullName: string; mrn: string; gender: string; age: number; type: string; admittedAt: string;
   companyName: string | null; isCash: boolean; listName: string | null; doctorName: string | null; accountant: string | null;
-  lines: Line[]; numbers: string[]; invoicePaid: number;
+  lines: Line[]; numbers: string[]; invoicePaid: number; encounterNo: string; billClosedAt: string | null;
 }
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,6 +31,7 @@ export function printStatement(win: Window, s: Statement, detailed: boolean) {
   const gender = /^m/i.test(s.gender) ? 'Male' : 'Female';
 
   const info: [string, string, string, string][] = [
+    ['Visit Number:', `${s.inpatient ? 'IP' : 'OP'}-${s.encounterNo}`, 'Invoice Status:', s.billClosedAt ? 'Closed' : 'Open'],
     ['Case Type:', s.type, 'Company Name:', s.companyName ?? ''],
     ['Patient Name:', s.fullName, 'Age:', `${s.age} Year(s)`],
     ['Medical Number:', s.mrn, 'Financial Category:', s.listName ?? ''],
