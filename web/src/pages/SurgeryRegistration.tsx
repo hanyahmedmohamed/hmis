@@ -99,10 +99,9 @@ export default function SurgeryRegistration() {
           <Link to="/patients">مريض جديد؟</Link>
         </Field>
         <Field label="محوّل من دكتور"><input name="referredBy" style={input} /></Field>
-        <Field label="شركة التأمين"><Select name="insurerId" options={data.insurers} empty="بدون تأمين" /></Field>
         <Field label="التعاقد (الفئة المالية)" required><Select name="contract" options={data.contracts} required defaultValue={patient?.companyId ? `c:${patient.companyId}` : undefined} /></Field>
         <Field label="جهة العمل"><input name="employer" style={input} /></Field>
-        <Field label="رقم كارنيه التأمين"><input name="cardNo" style={input} /></Field>
+        <Field label="رقم كارنيه الشركة"><input name="cardNo" style={input} /></Field>
         <Field label="تاريخ انتهاء الكارنيه"><input name="cardExpiry" type="date" style={input} /></Field>
         <Field label="تاريخ ووقت الدخول" required><input name="checkIn" type="datetime-local" required defaultValue={localNow()} style={input} /></Field>
         <Field label="تاريخ الخروج المتوقع" required><input name="checkOut" type="date" required style={input} /></Field>

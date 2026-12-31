@@ -29,8 +29,7 @@ export default function Claims() {
   return (
     <div className="page" dir="rtl">
       <header className="page-top">
-        <h1>مطالبات التأمين</h1>
-        <Link to="/insurance">التأمين</Link>
+        <h1>مطالبات الشركات</h1>
       </header>
       {error && <p style={{ color: '#dc2626' }}>{error}</p>}
       {Object.entries(due).map(([name, total]) => <p key={name}><strong>{name}: {total.toFixed(2)} لسه ما اتحصّلش</strong></p>)}

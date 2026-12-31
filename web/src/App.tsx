@@ -18,6 +18,7 @@ import Insurance from './pages/Insurance';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { canOpen } from './screens';
 import Finance from './pages/Finance';
+import EInvoice from './pages/EInvoice';
 import BudgetCollection from './pages/BudgetCollection';
 import PostPharmacy from './pages/PostPharmacy';
 import PostDoctorFees from './pages/PostDoctorFees';
@@ -115,6 +116,7 @@ export default function App() {
           <Route path="/finance/post-pharmacy" element={<Protected><PostPharmacy /></Protected>} />
           <Route path="/finance/post-doctor-fees" element={<Protected><PostDoctorFees /></Protected>} />
           <Route path="/finance/budget-collection" element={<Protected><BudgetCollection /></Protected>} />
+          <Route path="/finance/e-invoice" element={<Protected><EInvoice /></Protected>} />
           <Route path="/finance/:type" element={<Protected><Finance /></Protected>} />
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<Protected><Dashboard /></Protected>} />

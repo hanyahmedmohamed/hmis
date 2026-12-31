@@ -43,7 +43,7 @@ function printInvoice(inv: Invoice) {
   const remaining = Math.max(0, patientShare - paid);
   const rows: [string, string][] = [
     ['الإجمالي', total.toFixed(2)],
-    ['نصيب التأمين' + (inv.insurerName ? ' (' + esc(inv.insurerName) + ')' : ''), insurer.toFixed(2)],
+    ['نصيب الشركة' + (inv.insurerName ? ' (' + esc(inv.insurerName) + ')' : ''), insurer.toFixed(2)],
     ['المطلوب من المريض', patientShare.toFixed(2)],
     ['المدفوع', paid.toFixed(2)],
     ['المتبقي', remaining.toFixed(2)],
@@ -166,7 +166,7 @@ export default function Invoices() {
                 <th>الرقم</th>
                 <th>المريض</th>
                 <th>الإجمالي</th>
-                <th>التأمين</th><th>على المريض</th><th>المدفوع</th>
+                <th>الشركة</th><th>على المريض</th><th>المدفوع</th>
                 <th>الحالة</th>
                 <th>دفع</th><th></th>
               </tr>

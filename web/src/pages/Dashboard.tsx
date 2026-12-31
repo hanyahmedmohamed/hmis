@@ -60,8 +60,7 @@ export default function Dashboard() {
       'المالية',
       [
         ['/invoices', 'الفواتير'],
-        ['/insurance', 'التأمين', desk],
-        ['/claims', 'مطالبات التأمين', desk],
+        ['/claims', 'مطالبات الشركات', desk],
         ['/accounts', 'الحسابات', can('accounts.manage')],
         ['/finance', 'المالية', can('accounts.manage')],
         ['/fin-accounts', 'دليل الحسابات'],

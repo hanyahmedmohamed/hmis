@@ -139,12 +139,11 @@ export default function BookingForm({ mode, onSaved }: { mode: 'call' | 'clinic'
         {call
           ? select('time', 'الوقت *', times.map((t) => [t, t]))
           : select('present', 'التوفر *', [['yes', 'المريض موجود بالعيادة'], ['no', 'المريض غير موجود بالعيادة']])}
-        {select('insurerId', 'شركة التأمين *', [['none', 'بدون تأمين'], ...named(opt.insurers)])}
         {select('companyId', 'التعاقد *', named(opt.companies))}
         {canCopay && company && !company.isCash && input('copayPct', 'نسبة تحمّل المريض %', { type: 'number', min: 0, max: 100, step: '0.01', placeholder: 'حسب العقد' })}
         {input('employer', 'الشركة')}
-        {!call && input('cardNo', 'رقم بطاقة التأمين')}
-        {!call && input('cardExpiry', 'تاريخ انتهاء بطاقة التأمين', { type: 'date' })}
+        {!call && input('cardNo', 'رقم كارنيه الشركة')}
+        {!call && input('cardExpiry', 'تاريخ انتهاء الكارنيه', { type: 'date' })}
         <Field label="رسوم الزيارة (جنيه مصري)"><input value={price ? price.fee.toFixed(2) : ''} readOnly /></Field>
         <Field label="رسوم المريض (جنيه مصري)"><input value={price ? price.patientFee.toFixed(2) : ''} readOnly /></Field>
         <div style={{ gridColumn: '1 / -1' }}>{input('notes', 'الملاحظات')}</div>

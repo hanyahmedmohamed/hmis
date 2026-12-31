@@ -49,7 +49,7 @@ export default function Accounts() {
       <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
       <p>{msg}</p>
       <p>تحصيل من المرضى: {Number(t?.patients ?? 0).toFixed(2)}</p>
-      <p>تحصيل من التأمين: {Number(t?.insurers ?? 0).toFixed(2)}</p>
+      <p>تحصيل من الشركات: {Number(t?.insurers ?? 0).toFixed(2)}</p>
       <p>سداد موردين: {Number(t?.suppliers ?? 0).toFixed(2)}</p>
       <p>مصروفات أخرى: {Number(t?.expenses ?? 0).toFixed(2)}</p>
       <h3>الصافي: {(income - out).toFixed(2)}</h3>

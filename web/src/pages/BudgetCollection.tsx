@@ -19,7 +19,7 @@ export default function BudgetCollection() {
       {msg && <p>{msg}</p>}
       <p>السنة: <input type="number" value={year} onChange={(e) => setYear(e.target.value)} /></p>
       <table>
-        <thead><tr><th>الشهر</th><th>الميزانية</th><th>تحصيل المرضى</th><th>تحصيل التأمين</th><th>مقبوضات أخرى</th><th>إجمالي التحصيل</th><th>الفرق</th><th>نسبة التحقيق</th></tr></thead>
+        <thead><tr><th>الشهر</th><th>الميزانية</th><th>تحصيل المرضى</th><th>تحصيل الشركات</th><th>مقبوضات أخرى</th><th>إجمالي التحصيل</th><th>الفرق</th><th>نسبة التحقيق</th></tr></thead>
         <tbody>{rows.map((r) => {
           const total = Number(r.patients) + Number(r.insurers) + Number(r.other);
           const budget = Number(r.budget);

@@ -38,7 +38,7 @@ export const labels: Record<string, string> = {
   'screen.bloodbank': 'شاشة: بنك الدم',
   'screen.catalog': 'شاشة: دليل الخدمات',
   'screen.categories': 'شاشة: أقسام الخدمات',
-  'screen.claims': 'شاشة: مطالبات التأمين',
+  'screen.claims': 'شاشة: مطالبات الشركات',
   'screen.companies': 'شاشة: الشركات',
   'screen.dispense': 'شاشة: صرف للمرضى',
   'screen.doctors': 'شاشة: الأطباء',

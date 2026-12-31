@@ -30,9 +30,9 @@ const groups: [string, Record<string, Item>][] = [
   }],
   ['الفواتير والتسعير', {
     pricing: { label: 'إستراتيجية تسعير الأصناف', link: '/pricing-tiers' },
-    'insurance-invoice': { label: 'إنشاء فاتورة التأمين', link: '/claims' },
+    'insurance-invoice': { label: 'إنشاء فاتورة الشركات', link: '/claims' },
     'discount-notes': { label: 'إشعار الخصم (للفواتير)', f: 'pra', party: 'المريض / الشركة' },
-    'e-invoice': { label: 'الفاتورة الألكترونية', soon: true },
+    'e-invoice': { label: 'الفاتورة والإيصال الإلكتروني', link: '/finance/e-invoice' },
   }],
   ['الأصول الثابتة', {
     'asset-groups': { label: 'مجموعات الأصول الثابتة', f: 'n' },

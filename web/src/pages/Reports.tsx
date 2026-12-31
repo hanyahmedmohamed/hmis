@@ -55,7 +55,7 @@ export default function Reports() {
               <Card title="إشغال الأسرّة" value={`${s.beds.occupancyPct}%`} sub={`${s.beds.occupied} من ${s.beds.total}`} />
               <Card title="الإيرادات المحصّلة" value={money(s.revenue.paid)} sub={`من ${money(s.revenue.total)}`} />
               <Card title="المتبقي على المرضى" value={money(s.revenue.outstanding)} warn={s.revenue.outstanding > 0} />
-              <Card title="المتبقي على التأمين" value={money(s.revenue.insurerDue)} warn={s.revenue.insurerDue > 0} />
+              <Card title="المتبقي على الشركات" value={money(s.revenue.insurerDue)} warn={s.revenue.insurerDue > 0} />
               <Card title="أدوية ناقصة" value={s.pharmacy.lowStock} warn={s.pharmacy.lowStock > 0} />
               <Card title="دفعات تنتهي خلال 90 يوم" value={s.pharmacy.expiringBatches} warn={s.pharmacy.expiringBatches > 0} />
               <Card title="وحدات دم متاحة" value={s.bloodUnitsAvailable} />
