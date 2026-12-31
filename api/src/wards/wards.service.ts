@@ -91,6 +91,63 @@ export class WardsService implements OnModuleInit {
     });
   }
 
+  // كارت المريض في شاشة حساب الداخلي
+  async summary(admissionId: string) {
+    const [head] = await this.dataSource.query(
+      `SELECT p."fullName", p."mrn", p."gender", a."encounterNo", a."admittedAt", a."dischargedAt",
+              a."registration"->>'checkOut' AS "expectedOut",
+              date_part('year', age(a."admittedAt"::date, p."dob"))::int AS "years",
+              date_part('month', age(a."admittedAt"::date, p."dob"))::int AS "months",
+              co."name" AS "companyName", r."name" AS "room", b."number" AS "bed", a."operation",
+              COALESCE(u1."fullName", (
+                SELECT su."fullName" FROM "surgeries" s JOIN "doctors" sd ON sd."id" = s."surgeonId" JOIN "users" su ON su."id" = sd."userId"
+                WHERE s."patientId" = a."patientId" AND s."startsAt" >= a."admittedAt" AND s."status" <> 'cancelled'
+                  AND (a."dischargedAt" IS NULL OR s."startsAt" <= a."dischargedAt")
+                ORDER BY s."startsAt" LIMIT 1)) AS "doctorName",
+              a."registration"->>'secondDoctorId' AS "secondDoctorId"
+       FROM "admissions" a JOIN "patients" p ON p."id" = a."patientId"
+       JOIN "beds" b ON b."id" = a."bedId" JOIN "rooms" r ON r."id" = b."roomId"
+       LEFT JOIN "companies" co ON co."id" = a."companyId"
+       LEFT JOIN "doctors" d1 ON d1."id"::text = a."registration"->>'doctorId'
+       LEFT JOIN "users" u1 ON u1."id" = d1."userId"
+       WHERE a."id" = $1`, [admissionId]);
+    if (!head) throw new NotFoundException('الدخول غير موجود');
+    const doctors = await this.dataSource.query(
+      'SELECT d."id", u."fullName" AS "name" FROM "doctors" d JOIN "users" u ON u."id" = d."userId" ORDER BY u."fullName"');
+
+    const { lines } = await this.shares(admissionId);
+    const insurer = lines.reduce((s, l) => s + Math.round(l.company * 100), 0);
+    const patient = lines.reduce((s, l) => s + Math.round(l.total * 100), 0) - insurer;
+    const discount = 0; // لسه مفيش خصم على الدخول في النظام
+    const paid = await this.depositBalance(this.dataSource.manager, admissionId);
+    const due = patient - discount;
+    const { operation, ...rest } = head;
+    return {
+      ...rest,
+      operations: ((operation ?? []) as { name: string }[]).map((o) => o.name),
+      doctors,
+      patientShare: patient / 100,
+      insurerShare: insurer / 100,
+      discount: discount / 100,
+      due: due / 100,
+      paid: paid / 100,
+      remaining: (due - paid) / 100,
+    };
+  }
+
+  async setSecondDoctor(admissionId: string, doctorId: string | null) {
+    if (doctorId) {
+      const [d] = await this.dataSource.query('SELECT "id" FROM "doctors" WHERE "id" = $1', [doctorId]);
+      if (!d) throw new NotFoundException('الطبيب غير موجود');
+    }
+    const rows = await this.dataSource.query(
+      `WITH u AS (UPDATE "admissions" SET "registration" = COALESCE("registration", '{}'::jsonb) || $2::jsonb
+         WHERE "id" = $1 AND "dischargedAt" IS NULL RETURNING "id") SELECT "id" FROM u`,
+      [admissionId, JSON.stringify({ secondDoctorId: doctorId })]);
+    if (!rows.length) throw new BadRequestException('مفيش دخول مفتوح');
+    return { ok: true };
+  }
+
   // الحساب لحد دلوقتي (قبل الخروج)
   async charges(admissionId: string) {
     const admission = await this.admissions.findOne({ where: { id: admissionId } });

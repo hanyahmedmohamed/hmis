@@ -60,7 +60,7 @@ export async function changeCompany(db: DataSource, m: EntityManager, patientId:
   );
   if (a) {
     await clearLineCopay(a.id);
-    await m.query('UPDATE "admissions" SET "copayPct" = $2 WHERE "id" = $1', [a.id, copayPct]);
+    await m.query('UPDATE "admissions" SET "copayPct" = $2, "categoryCopay" = NULL, "maxCompanyType" = NULL, "maxCompanyValue" = NULL WHERE "id" = $1', [a.id, copayPct]);
   }
   if (a && a.companyId !== companyId) {
     repriced += await repriceCharges(db, m, a.id, 'inpatient', companyId, co.isCash);

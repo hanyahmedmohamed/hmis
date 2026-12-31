@@ -232,6 +232,8 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['GET', '/admissions', ['screen.wards']],
   ['POST', '/admissions', ['screen.wards']],
   ['GET', '/admissions/:x/shares', ['screen.wards', 'screen.charges-in']],
+  ['GET', '/admissions/:x/summary', ['screen.wards', 'screen.charges-in']],
+  ['POST', '/admissions/:x/second-doctor', ['screen.wards', 'screen.charges-in']],
   ['GET', '/charges/visit/:x/shares', ['screen.charges-out']],
   ['GET', '/copay-rules', ['screen.companies']],
   ['GET', '/copay-rules/options', ['screen.companies']],
@@ -282,6 +284,9 @@ const ROUTES: [method: string, path: string, screens: string[]][] = [
   ['PATCH', '/clinic-services/:x', ['screen.visit-classes']],
 
   ['PATCH', '/booking/contract/:x', ['screen.edit-copay']],
+  ['PATCH', '/charges/:x/copay', ['screen.edit-copay']],
+  ['GET', '/charges/admission/:x/limits', ['screen.charges-in']],
+  ['PATCH', '/charges/admission/:x/limits', ['screen.edit-copay']],
   ['GET', '/booking/arrivals', ['screen.visits']],
   ['POST', '/booking/appointment', ['screen.appointments']],
   ['POST', '/booking/visit', ['screen.visits']],

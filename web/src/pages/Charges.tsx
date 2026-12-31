@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { printStatement } from '../printStatement';
+import ChargeLimits from './ChargeLimits';
 
 interface Enc { encounterNo: string; billClosedAt: string | null; id: string; fullName: string; mrn: string; at: string; complaint?: string; companyId: string | null; companyName: string | null; listName: string | null; isCash: boolean }
 interface Svc { id: string; name: string; category: string }
@@ -10,9 +11,18 @@ interface Company { id: string; name: string; listName: string; isCash: boolean 
 interface Charge {
   id: string; description: string; category: string; qty: number; unitPrice: string; status: 'unpaid' | 'paid' | 'cancelled';
   companyId: string | null; isCash: boolean; invoiceId: string | null; labStatus: string | null; radStatus: string | null;
+  copayType: string | null; copayValue: string | null; parentId: string | null;
 }
 
 interface Supply { id: string; category: string; name: string; qty: number; unitPrice: string; invoiced: boolean }
+
+interface Summary {
+  fullName: string; mrn: string; gender: string; years: number; months: number; encounterNo: string; companyName: string | null;
+  admittedAt: string; dischargedAt: string | null; expectedOut: string | null; room: string; bed: string;
+  doctorName: string | null; secondDoctorId: string | null; doctors: { id: string; name: string }[]; operations: string[];
+  patientShare: number; insurerShare: number; discount: number; due: number; paid: number; remaining: number;
+}
+const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
 const STATUS: Record<string, string> = { unpaid: 'مستني الدفع', paid: 'مدفوع', cancelled: 'ملغي' };
 const EXEC: Record<string, string> = { ordered: 'في الانتظار', completed: 'اتنفذ', reported: 'اتنفذ', cancelled: 'ملغي' };
@@ -37,8 +47,26 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
   const [msg, setMsg] = useState('');
   const [copayType, setCopayType] = useState('');
   const [copayValue, setCopayValue] = useState('');
+  const [edit, setEdit] = useState<{ id: string; type: string; value: string } | null>(null);
   const [split, setSplit] = useState<{ company: string | null; lines: { id?: string; description: string; total: number; company: number }[] } | null>(null);
   const enc = encs.find((e) => e.id === refId);
+  const [info, setInfo] = useState<Summary | null>(null);
+  const [infoKey, setInfoKey] = useState(0);
+  useEffect(() => {
+    setInfo(null);
+    if (kind !== 'inpatient' || !canPay || !refId) return;
+    let current = true;
+    api.get(`/admissions/${refId}/summary`)
+      .then((r) => { if (current) setInfo(r.data); })
+      .catch((e) => { if (current) setMsg(errMsg(e)); });
+    return () => { current = false; };
+  }, [kind, canPay, refId, charges, infoKey]);
+  async function setSecondDoctor(doctorId: string) {
+    try {
+      await api.post(`/admissions/${refId}/second-doctor`, { doctorId: doctorId || null });
+      setInfoKey((k) => k + 1);
+    } catch (e) { setMsg(errMsg(e)); }
+  }
   const total = (c: Charge) => c.qty * Math.round(Number(c.unitPrice) * 100);
   const live = charges.filter((c) => c.status !== 'cancelled');
   const sum = (list: Charge[]) => list.reduce((s, c) => s + total(c), 0) / 100;
@@ -48,7 +76,7 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
   const loadCharges = (id = refId) => (id ? api.get('/charges', { params: { refId: id } }).then((r) => setCharges(r.data)).catch((e) => setMsg(errMsg(e))) : setCharges([]));
 
   useEffect(() => { setRefId(''); setCharges([]); setSel([]); loadEncs(); if (kind === 'outpatient') api.get('/charges/companies').then((r) => setCompanies(r.data)); }, [kind]);
-  useEffect(() => { setSel([]); loadCharges(); }, [refId]);
+  useEffect(() => { setSel([]); setEdit(null); loadCharges(); }, [refId]);
   useEffect(() => {
     setSupplies([]);
     if (!refId) return;
@@ -134,6 +162,15 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
     try { await api.patch(`/charges/${c.id}/qty`, { qty: Number(value) }); setMsg('تم التعديل'); loadCharges(); } catch (e) { setMsg(errMsg(e)); }
   }
 
+  async function saveCopay() {
+    if (!edit) return;
+    if (edit.type && edit.value === '') return setMsg('اكتب قيمة التحمّل');
+    try {
+      await api.patch(`/charges/${edit.id}/copay`, { copayType: edit.type || null, copayValue: edit.type ? Number(edit.value) : null });
+      setEdit(null); setMsg('تم تعديل التحمّل'); loadCharges();
+    } catch (e) { setMsg(errMsg(e)); }
+  }
+
   const [gone, setGone] = useState<{ id: string; fullName: string; mrn: string; at: string }[]>([]);
   const [goneId, setGoneId] = useState('');
   useEffect(() => {
@@ -170,6 +207,37 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
 
       {enc && (
         <>
+          {info && (
+            <div style={{ border: '1px solid #d1d5db', borderRadius: 8, padding: 12, marginTop: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                <div>اسم المريض: <b>{info.fullName}</b></div>
+                <div>رقم المريض: <b>{info.mrn}</b></div>
+                <div>النوع / السن: <b>{/^m/i.test(info.gender) ? 'ذكر' : 'أنثى'} <bdi dir="ltr">{info.years} Y {info.months} M</bdi></b></div>
+                <div>رقم الزيارة: <b>{info.encounterNo}</b></div>
+                <div>التعاقد "الشركة": <b>{info.companyName ?? '—'}</b></div>
+                <div>الدخول: <b><bdi dir="ltr">{when(info.admittedAt)}</bdi></b></div>
+                <div>{info.dischargedAt ? 'الخروج' : 'الخروج المتوقع'}: <b><bdi dir="ltr">{when(info.dischargedAt ?? info.expectedOut)}</bdi></b></div>
+                <div>الغرفة: <b>{info.room}</b> <small>(سرير {info.bed})</small></div>
+                <div>الدكتور: <b>{info.doctorName ?? '—'}</b></div>
+                <div>الدكتور الثاني:{' '}
+                  <select value={info.secondDoctorId ?? ''} onChange={(e) => setSecondDoctor(e.target.value)} style={{ padding: 4 }}>
+                    <option value="">—</option>
+                    {info.doctors.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>العملية: <b>{info.operations.join(' + ') || '—'}</b></div>
+              </div>
+              <hr />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+                <span>إجمالي حصة المريض: <b>{money(info.patientShare)}</b></span>
+                <span>إجمالي حصة شركة التأمين: <b>{money(info.insurerShare)}</b></span>
+                <span>الخصم: <b>{money(info.discount)}</b></span>
+                <span>المبلغ المطلوب: <b>{money(info.due)}</b></span>
+                <span>المدفوع: <b>{money(info.paid)}</b></span>
+                <span>المبلغ المتبقي: <b style={{ color: info.remaining > 0 ? '#dc2626' : '#16a34a' }}><bdi dir="ltr">{money(info.remaining)}</bdi></b></span>
+              </div>
+            </div>
+          )}
           <p>
             رقم الزيارة: <b>{kind === 'inpatient' ? 'IP' : 'OP'}-{enc.encounterNo}</b> — الفاتورة: <b style={{ color: closed ? '#dc2626' : '#16a34a' }}>{closed ? 'مقفولة' : 'مفتوحة'}</b>{' '}
             {!closed && canPay && <button onClick={() => bill('close')}>قفل الفاتورة</button>}
@@ -193,7 +261,7 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
           {enc.companyId && !closed && <div style={{ display: 'flex', gap: 8 }}>
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="اسم الخدمة" style={{ padding: 8, flex: 1 }} />
             <button onClick={search}>بحث</button>
-            {user?.role === 'admin' && (
+            {can('screen.edit-copay') && (
               <>
                 <select value={copayType} onChange={(e) => setCopayType(e.target.value)}>
                   <option value="">التحمّل: حسب العقد</option><option value="pct">نسبة %</option><option value="amount">مبلغ للوحدة</option>
@@ -228,12 +296,31 @@ export default function Charges({ kind }: { kind: 'outpatient' | 'inpatient' }) 
                   {c.status === 'cancelled' ? <><td /><td /></> : <><td>{shareOf(c)[0]}</td><td>{shareOf(c)[1]}</td></>}
                   <td>{c.invoiceId ? 'في فاتورة' : c.status === 'unpaid' && !c.isCash ? 'على الشركة' : STATUS[c.status]}</td>
                   <td>{c.labStatus || c.radStatus ? EXEC[(c.labStatus ?? c.radStatus)!] : ''}</td>
-                  <td>{!closed && c.status === 'unpaid' && !c.invoiceId && <><button onClick={() => editQty(c)}>تعديل</button> <button onClick={() => cancel(c.id)}>إلغاء</button></>}</td>
+                  <td>{!closed && c.status === 'unpaid' && !c.invoiceId && <><button onClick={() => editQty(c)}>تعديل</button> <button onClick={() => cancel(c.id)}>إلغاء</button></>}
+                    {!closed && can('screen.edit-copay') && !c.isCash && !c.parentId && c.status === 'unpaid' && !c.invoiceId && (
+                      edit?.id === c.id ? (
+                        <span>
+                          <select value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}>
+                            <option value="">حسب العقد</option><option value="pct">نسبة %</option><option value="amount">مبلغ للوحدة</option>
+                          </select>
+                          {edit.type && <input type="number" min={0} step="0.01" value={edit.value} onChange={(e) => setEdit({ ...edit, value: e.target.value })} style={{ width: 80 }} />}
+                          <button onClick={saveCopay}>حفظ</button> <button onClick={() => setEdit(null)}>رجوع</button>
+                        </span>
+                      ) : (
+                        <button onClick={() => setEdit({ id: c.id, type: c.copayType ?? '', value: c.copayValue == null ? '' : String(Number(c.copayValue)) })}>التحمّل</button>
+                      )
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p>إجمالي البنود: <b>{money(sum(live))}</b></p>
+
+          {kind === 'inpatient' && can('screen.edit-copay') && (
+            <ChargeLimits key={enc.id + enc.companyId} refId={enc.id} disabled={closed}
+              onSaved={() => { setMsg('تم حفظ التحمّل'); loadCharges(); }} onError={(e) => setMsg(errMsg(e))} />
+          )}
 
           <h3>الأدوية والمستلزمات المنصرفة</h3>
           {supplies.length === 0 ? <p style={{ color: '#6b7280' }}>مفيش حاجة اتصرفت.</p> : (

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, Delete, ParseIntPipe } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { IsOptional, IsUUID } from 'class-validator';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Role } from '../users/role.enum';
@@ -8,6 +9,10 @@ import { AdmitDto } from './dto/admit.dto';
 import { TransferDto } from './dto/transfer.dto';
 import { WardsService } from './wards.service';
 import { SurgeryAdmissionDto } from './dto/surgery-admission.dto';
+
+export class SecondDoctorDto {
+  @IsOptional() @IsUUID() doctorId?: string | null;
+}
 
 @Controller()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -41,6 +46,18 @@ export class WardsController {
   @Roles(Role.Admin, Role.Receptionist)
   shares(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.shares(id);
+  }
+
+  @Get('admissions/:id/summary')
+  @Roles(Role.Admin, Role.Receptionist)
+  summary(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.summary(id);
+  }
+
+  @Post('admissions/:id/second-doctor')
+  @Roles(Role.Admin, Role.Receptionist)
+  secondDoctor(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SecondDoctorDto) {
+    return this.service.setSecondDoctor(id, dto.doctorId ?? null);
   }
 
   @Post('admissions')

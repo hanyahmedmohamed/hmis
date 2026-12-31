@@ -46,7 +46,10 @@ interface Ctx {
   visitId: string | null;
   admissionId: string | null;
 }
-type U = { user: { email: string; role: string } };
+type U = { user: { email: string; role: string; permissions?: string[] } };
+
+const canCopay = ({ user }: U) => user.role === Role.Admin || !!user.permissions?.includes('screen.edit-copay');
+const assertCopay = (req: U) => { if (!canCopay(req)) throw new ForbiddenException('مالكش صلاحية تعديل التحمّل'); };
 
 // تقدير نوع الأشعة من اسم الخدمة، والأشعة العادية هي الافتراضي
 function modalityOf(name: string): 'xray' | 'ct' | 'mri' | 'ultrasound' {
@@ -358,6 +361,76 @@ export class ChargesController {
     });
   }
 
+  // تعديل تحمّل بند محمّل على المريض. copayType فاضي = يرجع لحساب العقد
+  @Patch(':id/copay')
+  @Roles(...STAFF)
+  setCopay(@Param('id', ParseUUIDPipe) id: string, @Body() d: { copayType?: string | null; copayValue?: number | null }, @Req() req: U) {
+    assertCopay(req);
+    const type = d?.copayType || null;
+    const value = type ? Number(d.copayValue) : null;
+    if (type && (!['pct', 'amount'].includes(type) || d.copayValue == null || !(value! >= 0) || (type === 'pct' && value! > 100))) {
+      throw new BadRequestException('قيمة التحمّل مش صح');
+    }
+    return this.db.transaction(async (m) => {
+      const [c] = await m.query('SELECT c.*, co."isCash" FROM "patient_charges" c LEFT JOIN "companies" co ON co."id" = c."companyId" WHERE c."id" = $1 FOR UPDATE OF c', [id]);
+      if (!c) throw new NotFoundException('البند مش موجود');
+      if (c.parentId || c.status !== 'unpaid' || c.invoiceId) throw new BadRequestException('البند ده مينفعش يتعدل');
+      if (c.isCash !== false) throw new BadRequestException('التعاقد النقدي مفيهوش تحمّل');
+      const ref = c.visitId ?? c.admissionId;
+      await this.assertOpen(m, ref);
+      await m.query('UPDATE "patient_charges" SET "copayType" = $2, "copayValue" = $3, "copayBy" = $4 WHERE "id" = $1', [id, type, value, type ? req.user.email : null]);
+      await this.logCopay(m, ref, `${c.description}: ${c.copayType ?? 'العقد'} ${c.copayValue ?? ''} ← ${type ?? 'العقد'} ${value ?? ''}`, req.user.email);
+      return { ok: true };
+    });
+  }
+
+  @Get('admission/:id/limits')
+  @Roles(...STAFF)
+  async limits(@Param('id', ParseUUIDPipe) id: string) {
+    const [a] = await this.db.query(
+      `SELECT a."categoryCopay", a."maxCompanyType", a."maxCompanyValue", a."companyId", co."isCash"
+       FROM "admissions" a LEFT JOIN "companies" co ON co."id" = a."companyId" WHERE a."id" = $1`, [id]);
+    if (!a) throw new NotFoundException('الحجز مش موجود');
+    const [rules, services] = await Promise.all([
+      this.db.query('SELECT "category", "type", "value", "maxCompany" FROM "copay_rules" WHERE "companyId" = $1 AND "serviceId" IS NULL', [a.companyId]),
+      this.db.query('SELECT DISTINCT "category" FROM "price_list"'),
+    ]);
+    const categories = [...new Set<string>([...services.map((s: { category: string }) => s.category), 'إقامة', 'أدوية', 'مستلزمات'])].sort();
+    return { ...a, credit: a.isCash === false, rules, categories };
+  }
+
+  @Patch('admission/:id/limits')
+  @Roles(...STAFF)
+  setLimits(@Param('id', ParseUUIDPipe) id: string, @Body() d: { maxCompanyType?: string | null; maxCompanyValue?: number | null; categoryCopay?: Record<string, number> }, @Req() req: U) {
+    assertCopay(req);
+    const type = d?.maxCompanyType || null;
+    const value = type ? Number(d.maxCompanyValue) : null;
+    if (type && (!['pct', 'amount'].includes(type) || d.maxCompanyValue == null || !(value! >= 0) || (type === 'pct' && value! > 100))) {
+      throw new BadRequestException('الحد الأقصى للشركة مش صح');
+    }
+    const cats = Object.entries(d?.categoryCopay ?? {});
+    if (cats.some(([, v]) => typeof v !== 'number' || !(v >= 0 && v <= 100))) throw new BadRequestException('نسبة القسم من 0 إلى 100');
+    const byCategory = cats.length ? JSON.stringify(Object.fromEntries(cats)) : null;
+    return this.db.transaction(async (m) => {
+      const [a] = await m.query('SELECT "dischargedAt", "categoryCopay", "maxCompanyType", "maxCompanyValue" FROM "admissions" WHERE "id" = $1 FOR UPDATE', [id]);
+      if (!a) throw new NotFoundException('الحجز مش موجود');
+      if (a.dischargedAt) throw new BadRequestException('المريض اتخرج');
+      await this.assertOpen(m, id);
+      await m.query('UPDATE "admissions" SET "categoryCopay" = $2::jsonb, "maxCompanyType" = $3, "maxCompanyValue" = $4 WHERE "id" = $1', [id, byCategory, type, value]);
+      await this.logCopay(m, id, `حد الشركة: ${a.maxCompanyType ?? 'العقد'} ${a.maxCompanyValue ?? ''} ← ${type ?? 'العقد'} ${value ?? ''} | الأقسام: ${JSON.stringify(a.categoryCopay ?? {})} ← ${byCategory ?? '{}'}`, req.user.email);
+      return { ok: true };
+    });
+  }
+
+  private async assertOpen(m: EntityManager, ref: string) {
+    const [closed] = await m.query('SELECT 1 AS "x" FROM "visits" WHERE "id" = $1 AND "billClosedAt" IS NOT NULL UNION ALL SELECT 1 FROM "admissions" WHERE "id" = $1 AND "billClosedAt" IS NOT NULL', [ref]);
+    if (closed) throw new BadRequestException('الفاتورة مقفولة');
+  }
+
+  private logCopay(m: EntityManager, ref: string, text: string, user: string) {
+    return m.query(`INSERT INTO "bill_events" ("refId", "action", "reason", "byUser") VALUES ($1, 'copay', $2, $3)`, [ref, text, user]);
+  }
+
   private async billTable(m: EntityManager, id: string): Promise<'visits' | 'admissions'> {
     const [v] = await m.query('SELECT 1 AS "x" FROM "visits" WHERE "id" = $1', [id]);
     if (v) return 'visits';
@@ -370,7 +443,7 @@ export class ChargesController {
   @Roles(...STAFF)
   add(@Body() d: AddChargeDto, @Req() req: U) {
     if (d.copayType || d.copayValue !== undefined) {
-      if (req.user.role !== Role.Admin) throw new ForbiddenException('تغيير التحمّل للأدمن بس');
+      assertCopay(req);
       if (!d.copayType || d.copayValue === undefined || (d.copayType === 'pct' && d.copayValue > 100)) throw new BadRequestException('قيمة التحمّل مش صح');
     }
     return this.db.transaction(async (m) => {

@@ -10,15 +10,22 @@ export interface ShareLine {
 }
 export interface Rule { category: string | null; serviceId: string | null; type: string | null; value: string | number | null; maxCompany: string | number | null }
 export interface Used { total: number; byCategory: Record<string, number> }
+// تعديلات خاصة بالدخول من شاشة حساب الداخلي، بتغلب على العقد
+export interface Override { categoryPct?: Record<string, number> | null; max?: { type: 'pct' | 'amount'; value: number } | null }
 
 const cents = (v: string | number) => Math.round(Number(v) * 100);
 
-export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { total: 0, byCategory: {} }, visitPct: number | null = null) {
+export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { total: 0, byCategory: {} }, visitPct: number | null = null, override: Override = {}) {
   const company = lines.map(() => 0);
   const byCategory: Record<string, number> = {};
   const overall = rules.find((r) => !r.category && !r.serviceId);
   const catRule = (c: string) => rules.find((r) => r.category === c && !r.serviceId);
-  let totalLeft = overall?.maxCompany != null ? Math.max(0, cents(overall.maxCompany) - used.total) : Infinity;
+  // حد الدخول (نسبة من إجمالي الفاتورة أو مبلغ) بيحل محل حد العقد الكلي، وحدود الأقسام بتفضل
+  const gross = lines.reduce((s, l) => s + l.quantity * l.unitCents, 0);
+  const cap = override.max
+    ? override.max.type === 'pct' ? Math.round((gross * override.max.value) / 100) : cents(override.max.value)
+    : overall?.maxCompany != null ? cents(overall.maxCompany) : null;
+  let totalLeft = cap != null ? Math.max(0, cap - used.total) : Infinity;
   const catLeft = new Map<string, number>();
   const left = (c: string) => {
     if (!catLeft.has(c)) {
@@ -43,6 +50,7 @@ export function splitShares(lines: ShareLine[], rules: Rule[], used: Used = { to
     const category = b.l.category ?? '';
     const own = b.l.excluded ? { type: 'pct', value: 100 } : b.l.copayType ? { type: b.l.copayType, value: b.l.copayValue! } : null;
     const rule = own
+      ?? (override.categoryPct?.[category] != null ? { type: 'pct', value: override.categoryPct[category] } : null)
       ?? (visitPct != null ? { type: 'pct', value: visitPct } : null)
       ?? rules.find((r) => r.serviceId && r.serviceId === b.l.serviceId && r.type)
       ?? (catRule(category)?.type ? catRule(category) : null)
@@ -112,5 +120,10 @@ export async function companyShares(m: EntityManager, companyId: string | null, 
      UNION SELECT it."id"::text FROM "prescription_items" it JOIN "inv_items" i ON i."drugId" = it."drugId" WHERE i."excluded" AND it."id"::text = ANY($1::text[])`,
     [lines.map((l) => l.id).filter(Boolean)]);
   const out = new Set(excluded.map((x) => x.id));
-  return { name: co.name as string, ...splitShares(lines.map((l) => ({ ...l, excluded: !!l.id && out.has(l.id) })), rules, used, pct) };
+  const [adm] = await m.query('SELECT "categoryCopay", "maxCompanyType", "maxCompanyValue" FROM "admissions" WHERE "id" = $1', [encounterId]);
+  const override: Override = {
+    categoryPct: adm?.categoryCopay ?? null,
+    max: adm?.maxCompanyType ? { type: adm.maxCompanyType, value: Number(adm.maxCompanyValue) } : null,
+  };
+  return { name: co.name as string, ...splitShares(lines.map((l) => ({ ...l, excluded: !!l.id && out.has(l.id) })), rules, used, pct, override) };
 }
